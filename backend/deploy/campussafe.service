@@ -1,0 +1,21 @@
+[Unit]
+Description=CampusSafe drill gateway (not an emergency service)
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=campussafe
+Group=campussafe
+WorkingDirectory=/opt/campussafe/backend
+EnvironmentFile=/etc/campussafe/gateway.env
+ExecStart=/opt/campussafe/.venv/bin/uvicorn campussafe.app:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/campussafe
+
+[Install]
+WantedBy=multi-user.target

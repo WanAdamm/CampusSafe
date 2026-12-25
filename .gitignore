@@ -1,0 +1,12 @@
+__pycache__/
+.pytest_cache/
+.venv/
+*.py[cod]
+*.sqlite3
+*.sqlite3-*
+*.db
+.env
+*.env.local
+backend/gateway.env
+.supabase/
+supabase/.temp/

@@ -1,0 +1,1 @@
+"""CampusSafe drill gateway."""

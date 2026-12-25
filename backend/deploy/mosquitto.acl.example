@@ -1,0 +1,19 @@
+user gateway
+topic read campussafe/sos/+
+topic read campussafe/metrics/+
+topic read campussafe/health/+
+topic write campussafe/command/post_01
+
+user anchor_1
+topic write campussafe/metrics/zone_a
+topic write campussafe/health/anchor_1
+
+user anchor_2
+topic write campussafe/metrics/zone_b
+topic write campussafe/health/anchor_2
+
+user post_01
+topic write campussafe/sos/post_01
+topic write campussafe/metrics/zone_c
+topic write campussafe/health/post_01
+topic read campussafe/command/post_01

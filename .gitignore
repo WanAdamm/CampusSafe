@@ -7,6 +7,15 @@ __pycache__/
 *.db
 .env
 *.env.local
+backend/.env
 backend/gateway.env
+node_modules/
 .supabase/
 supabase/.temp/
+firmware/call_post/sdkconfig
+firmware/call_post/sdkconfig.old
+firmware/call_post/build/
+firmware/call_post/main/campussafe_secrets.h
+firmware/call_post/probe/build/
+firmware/call_post/probe/sdkconfig
+firmware/call_post/probe/sdkconfig.old

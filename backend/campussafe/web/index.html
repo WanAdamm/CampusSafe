@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171719">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Drill operations · CampusSafe</title>
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/public-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/base.css">
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <script type="module" src="/assets/dashboard.js"></script>
+</head>
+<body class="dashboard-body">
+  <a class="skip-link" href="#main-content">Skip to dashboard</a>
+
+  <div id="boot-view" class="boot-view">
+    <svg class="brand-mark boot-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M5.2 11.8a15.3 15.3 0 0 1 21.6 0" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M9.5 16.4a9.2 9.2 0 0 1 13 0" fill="none" stroke="#8fbcf0" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="16" cy="23" r="3" fill="currentColor"/>
+    </svg>
+    <p id="boot-text" role="status">Checking operator session</p>
+    <p class="boot-drill">DRILL — not monitored for emergencies</p>
+  </div>
+
+  <div id="login-view" class="login-shell" hidden>
+    <section class="login-brand" aria-label="CampusSafe drill operations">
+      <div class="login-brand-top">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M5.2 11.8a15.3 15.3 0 0 1 21.6 0" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="M9.5 16.4a9.2 9.2 0 0 1 13 0" fill="none" stroke="#8fbcf0" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="16" cy="23" r="3" fill="currentColor"/>
+        </svg>
+        <span>CampusSafe</span>
+      </div>
+      <div class="login-copy">
+        <p class="login-context">USM Main Campus · Drill prototype</p>
+        <h1 class="login-h1">One live view of every practice alert.</h1>
+        <p class="login-lede">The operator desk for the three-zone drill: practice SOS alerts, zone activity against baseline, and node health from the Pi 5 gateway.</p>
+      </div>
+      <svg class="login-diagram" viewBox="0 0 380 220" role="img" aria-label="Schematic of Zone A, Zone B and the Zone C call post linked to the Pi 5 gateway">
+        <path d="M86 62 C 130 62, 150 112, 190 112 S 250 62, 294 62" fill="none" stroke="#2a292e" stroke-width="8" stroke-linecap="round"/>
+        <path d="M190 112 C 190 140, 160 150, 150 174" fill="none" stroke="#2a292e" stroke-width="8" stroke-linecap="round"/>
+        <path d="M190 112 C 210 140, 226 150, 230 174" fill="none" stroke="#2a292e" stroke-width="8" stroke-linecap="round"/>
+        <g>
+          <circle cx="86" cy="62" r="6" fill="#4a8ad6"/>
+          <circle cx="86" cy="62" r="18" fill="none" stroke="#4a8ad6" stroke-opacity=".5"/>
+          <text x="86" y="28" text-anchor="middle">Zone A</text>
+        </g>
+        <g>
+          <circle cx="294" cy="62" r="6" fill="#4a8ad6"/>
+          <circle cx="294" cy="62" r="18" fill="none" stroke="#4a8ad6" stroke-opacity=".5"/>
+          <text x="294" y="28" text-anchor="middle">Zone B</text>
+        </g>
+        <g>
+          <rect x="142" y="174" width="16" height="16" rx="3" fill="#8fbcf0"/>
+          <text x="150" y="210" text-anchor="middle">Call post</text>
+        </g>
+        <g>
+          <rect x="222" y="174" width="16" height="16" rx="3" fill="#8fbcf0"/>
+          <text x="230" y="210" text-anchor="middle">Call post</text>
+        </g>
+        <g>
+          <rect x="164" y="96" width="52" height="32" rx="6" fill="#171719" stroke="#8a8c92" stroke-width="1"/>
+          <text x="190" y="116" text-anchor="middle" class="diagram-core">Pi 5</text>
+        </g>
+        <path d="M206 104c7 4 7 12 0 16M214 99c12 7 12 21 0 28" fill="none" stroke="#8fbcf0" stroke-width="1.6" stroke-linecap="round"/>
+        <text x="190" y="58" text-anchor="middle" class="diagram-caption">Gateway · MQTT · SQLite</text>
+      </svg>
+      <p class="drill-notice login-notice">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.6 18 17H2L10 2.6Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8v4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10" cy="14.4" r=".9" fill="currentColor"/></svg>
+        <span>DRILL — not monitored for emergencies</span>
+      </p>
+    </section>
+
+    <main class="login-panel" id="login-main">
+      <div class="login-box">
+        <h2 class="login-title">Operator sign-in</h2>
+        <p class="login-sub">Use an authorised operator account from Supabase Auth.</p>
+
+        <div id="login-setup" class="setup-box" hidden>
+          <p class="setup-title">Operator sign-in is not configured on this Pi</p>
+          <p>Set these values in <code>/etc/campussafe/gateway.env</code>, then restart <code>campussafe</code>:</p>
+          <ul>
+            <li><code>SUPABASE_URL</code></li>
+            <li><code>SUPABASE_PUBLISHABLE_KEY</code></li>
+            <li><code>CAMPUSSAFE_OPERATOR_EMAILS</code></li>
+          </ul>
+        </div>
+
+        <form id="login-form" class="login-form" novalidate>
+          <div class="field">
+            <label class="field-label" for="login-email">Operator email</label>
+            <input class="input" id="login-email" name="email" type="email" autocomplete="username" inputmode="email" placeholder="name@example.edu" required>
+          </div>
+          <div class="field">
+            <label class="field-label" for="login-password">Password</label>
+            <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required>
+          </div>
+          <p id="login-error" class="form-error" role="alert" hidden></p>
+          <button id="login-submit" class="btn btn-primary login-submit" type="submit">Sign in</button>
+        </form>
+
+        <p class="login-alt">Phone tester? <a class="text-link" href="/sos">Open the drill phone page</a></p>
+      </div>
+      <p class="login-foot">This tab keeps a local session until you sign out or close it. Times display in Malaysia time (MYT).</p>
+    </main>
+  </div>
+
+  <div id="app-shell" class="shell" hidden>
+    <nav class="rail" aria-label="Operator tools">
+      <a class="rail-brand" href="/" aria-label="CampusSafe drill operations home">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M5.2 11.8a15.3 15.3 0 0 1 21.6 0" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="M9.5 16.4a9.2 9.2 0 0 1 13 0" fill="none" stroke="#8fbcf0" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="16" cy="23" r="3" fill="currentColor"/>
+        </svg>
+      </a>
+
+      <div class="rail-group">
+        <a class="rail-btn is-active" href="/" aria-current="page" aria-label="Drill overview" data-tooltip="Drill overview">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9.5 9.5v10"/></svg>
+          <span class="rail-label">Overview</span>
+        </a>
+        <button id="sound-toggle" class="rail-btn" type="button" aria-pressed="false" aria-label="Alert chime off" data-tooltip="Alert chime off">
+          <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3l4.5-3.5v12L7 14.5H4z"/><path d="M15 9.2c1.5 1.6 1.5 4 0 5.6M17.8 6.8c3 3 3 7.4 0 10.4"/></svg>
+          <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3l4.5-3.5v12L7 14.5H4z"/><path d="m15.5 9.5 5 5m0-5-5 5"/></svg>
+          <span class="rail-label">Chime</span>
+        </button>
+      </div>
+
+      <div class="rail-spacer"></div>
+
+      <div class="rail-group rail-bottom">
+        <a class="rail-btn" href="/sos" target="_blank" rel="noopener" aria-label="Open drill phone page in a new tab" data-tooltip="Drill phone">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10 18.5h4"/></svg>
+          <span class="rail-label">Phone</span>
+        </a>
+        <button id="logout-btn" class="rail-btn" type="button" aria-label="Sign out" data-tooltip="Sign out">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10"/><path d="M14.5 8 18.5 12l-4 4M9 12h9.5"/></svg>
+          <span class="rail-label">Sign out</span>
+        </button>
+        <span id="rail-user" class="rail-user" aria-hidden="true"></span>
+      </div>
+    </nav>
+
+    <div class="workspace">
+      <header class="topline">
+        <div class="title-block">
+          <p class="context-line">
+            <svg class="context-mark" viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M5.2 11.8a15.3 15.3 0 0 1 21.6 0" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M9.5 16.4a9.2 9.2 0 0 1 13 0" fill="none" stroke="#8fbcf0" stroke-width="2.8" stroke-linecap="round"/>
+              <circle cx="16" cy="23" r="3.1" fill="currentColor"/>
+            </svg>
+            <span>CampusSafe / USM Main Campus</span>
+            <span class="context-sep" aria-hidden="true">·</span>
+            <span id="operator-email" class="operator-email"></span>
+          </p>
+          <h1>Drill operations</h1>
+        </div>
+        <div class="freshness">
+          <span id="connection-state" class="connection-state" role="status"><span class="connection-dot" aria-hidden="true"></span><span id="freshness-text">Connecting</span></span>
+          <button id="refresh-btn" class="btn btn-secondary btn-refresh" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></svg>
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      <div class="notice-row">
+        <p class="drill-notice" role="note">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.6 18 17H2L10 2.6Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8v4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10" cy="14.4" r=".9" fill="currentColor"/></svg>
+          <span>DRILL — not monitored for emergencies</span>
+        </p>
+        <p id="sync-status" class="sync-status" role="status"></p>
+      </div>
+
+      <section class="node-strip" aria-labelledby="node-health-title">
+        <h2 id="node-health-title" class="node-strip-title">Node health</h2>
+        <ul id="node-list" class="node-list"></ul>
+      </section>
+
+      <div class="dash-grid">
+        <main id="main-content" class="main-col">
+          <section class="panel map-panel" aria-labelledby="map-title">
+            <header class="panel-head">
+              <div>
+                <h2 id="map-title">USM Main Campus · Penang</h2>
+                <p class="panel-sub">Named buildings, paths and live GPS drill reports</p>
+              </div>
+              <div class="layer-toggles" role="group" aria-label="Map layers">
+                <button class="layer-toggle is-on" id="layer-incidents" type="button" aria-pressed="true">Incidents</button>
+              </div>
+            </header>
+            <div class="map-tools">
+              <label class="map-search" for="map-building-select">Find building
+                <select id="map-building-select" disabled><option value="">Loading names…</option></select>
+              </label>
+              <div class="map-zoom-controls" role="group" aria-label="Map zoom">
+                <button id="map-zoom-out" class="map-zoom-button" type="button" aria-label="Zoom map out" disabled>−</button>
+                <button id="map-zoom-in" class="map-zoom-button" type="button" aria-label="Zoom map in">+</button>
+              </div>
+            </div>
+            <div id="map-wrap" class="map-wrap" tabindex="0" aria-label="Campus map; zoom in to read building labels and scroll to explore">
+              <svg id="campus-map" role="img" aria-labelledby="map-title map-desc"></svg>
+              <p id="map-desc" class="sr-only"></p>
+            </div>
+            <p id="map-building-detail" class="map-building-detail" role="status">Select a building for its OpenStreetMap name.</p>
+            <div id="map-unplaced" class="map-unplaced" aria-live="polite" hidden></div>
+            <div class="map-key" aria-hidden="true">
+              <span class="key-item"><span class="key-swatch key-swatch-building"></span>Buildings</span>
+              <span class="key-item"><span class="key-swatch key-swatch-road"></span>Paths</span>
+              <span class="key-item"><span class="key-swatch key-swatch-pitch"></span>Fields</span>
+              <span class="key-item"><span class="key-swatch key-swatch-water"></span>Water</span>
+              <span class="key-item"><span class="key-swatch key-swatch-incident"></span>GPS drill report (number = reports at point)</span>
+              <span>Zone-only and out-of-bounds reports are listed above, not pinned to a guessed location.</span>
+            </div>
+            <p class="map-drill-label">DRILL — not monitored for emergencies.</p>
+            <p class="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL 1.0 · Boundary: OSM relation 11203707. GPS position and accuracy are reported by the tester’s device, not verified by CampusSafe.</p>
+          </section>
+
+          <div class="lower-grid">
+            <section class="panel zone-panel" aria-labelledby="zones-title">
+              <header class="panel-head">
+                <div>
+                  <h2 id="zones-title">Zone readings</h2>
+                  <p class="panel-sub">BLE index vs the same MYT hour on three prior days; not a headcount</p>
+                </div>
+              </header>
+              <div class="zone-head" aria-hidden="true">
+                <span>Zone</span>
+                <span>BLE / Index</span>
+                <span>Status</span>
+              </div>
+              <ul id="zone-list" class="zone-list"></ul>
+            </section>
+
+            <section class="panel trend-panel" aria-labelledby="trend-title">
+              <header class="panel-head">
+                <div>
+                  <h2 id="trend-title">Recent activity</h2>
+                  <p id="trend-sub" class="panel-sub">BLE activity index by minute, MYT</p>
+                </div>
+                <div class="zone-tabs" role="group" aria-label="Zone shown in the activity chart">
+                  <button class="zone-tab is-on" type="button" data-zone="zone_a" aria-pressed="true">A</button>
+                  <button class="zone-tab" type="button" data-zone="zone_b" aria-pressed="false">B</button>
+                  <button class="zone-tab" type="button" data-zone="zone_c" aria-pressed="false">C</button>
+                </div>
+              </header>
+              <div id="trend-chart" class="trend-chart"></div>
+            </section>
+          </div>
+        </main>
+
+        <aside class="side-col" aria-label="Live dispatch and zone watch">
+          <section class="panel incident-panel" aria-labelledby="incidents-title">
+            <header class="panel-head">
+              <h2 id="incidents-title">Active drill incidents</h2>
+              <span id="incident-count" class="count-badge" hidden></span>
+            </header>
+            <div id="incident-list" class="incident-list" aria-live="polite"></div>
+          </section>
+
+          <section class="panel isolation-panel" aria-labelledby="isolation-title">
+            <header class="panel-head">
+              <h2 id="isolation-title">Zone isolation watch</h2>
+              <span class="pill pill-neutral">Experimental</span>
+            </header>
+            <div id="isolation-list" class="isolation-list"></div>
+            <p class="panel-footnote">Flagged only when a valid index stays below 50 for 15 consecutive minutes. Stale or missing windows reset the count.</p>
+          </section>
+        </aside>
+      </div>
+
+      <footer class="page-foot">
+        <span>CampusSafe drill prototype</span>
+        <span>No alert from this page is sent to USM security.</span>
+        <span>Times shown in MYT (Asia/Kuala_Lumpur).</span>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript>
+    <div class="noscript">CampusSafe drill operations needs JavaScript to show live updates. The phone drill page is at <a href="/sos">/sos</a>.</div>
+  </noscript>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# VM broker only. The Pi 5 local ACL remains unchanged.
+user post_01
+topic write campussafe/sos/post_01
+topic write campussafe/health/post_01
+topic write campussafe/metrics/zone_c
+topic read campussafe/command/post_01
+
+user bridge_pi5
+topic read campussafe/sos/post_01
+topic read campussafe/health/post_01
+topic read campussafe/metrics/zone_c
+topic write campussafe/command/post_01

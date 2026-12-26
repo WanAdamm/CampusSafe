@@ -1,0 +1,22 @@
+[Unit]
+Description=CampusSafe Zone B drill anchor (not an emergency service)
+After=network-online.target tailscaled.service bluetooth.service
+Wants=network-online.target tailscaled.service bluetooth.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/campussafe-anchor
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/campussafe/anchor-2.env
+ExecStart=/opt/campussafe-anchor/.venv/bin/python -m campussafe.anchor
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+
+[Install]
+WantedBy=multi-user.target

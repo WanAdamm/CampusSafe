@@ -3,9 +3,16 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from statistics import median
 from uuid import uuid4
+
+
+NODE_ZONES = {"anchor_1": "zone_a", "anchor_2": "zone_b", "post_01": "zone_c"}
+ZONE_IDS = ("zone_a", "zone_b", "zone_c")
+MYT = timezone(timedelta(hours=8))  # Malaysia has no daylight-saving transitions.
 
 
 def utc_now() -> str:
@@ -91,6 +98,10 @@ class Store:
                 (limit,),
             ).fetchall()
 
+    def pending_count(self) -> int:
+        with self.lock:
+            return self.db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+
     def synced(self, kind: str, key: str, data: str, updated_at: str):
         # An older cloud response must never delete a newly updated outbox entry.
         with self.lock, self.db:
@@ -119,29 +130,45 @@ class Store:
     def snapshot(self) -> dict:
         now = datetime.now(timezone.utc)
         metrics = self.list("metric")
-        baselines = {x["zone_id"]: x for x in self.list("baseline")}
         zones = {}
-        for zone in ("zone_a", "zone_b", "zone_c"):
+        for zone in ZONE_IDS:
             windows = sorted(
                 (m for m in metrics if m["zone_id"] == zone),
                 key=lambda m: m["window_start"],
                 reverse=True,
             )
             latest = windows[0] if windows else None
-            baseline = baselines.get(zone, {})
+            observed = defaultdict(list)
+            for metric in windows:
+                if metric.get("ble_healthy") and metric.get("ble_count") is not None:
+                    local = datetime.fromisoformat(metric["window_start"]).astimezone(MYT)
+                    observed[(local.date(), local.hour)].append(metric["ble_count"])
+            baseline_cache = {}
+
+            def baseline_at(window):
+                local = datetime.fromisoformat(window["window_start"]).astimezone(MYT)
+                key = (local.date(), local.hour)
+                if key not in baseline_cache:
+                    daily = [
+                        median(values)
+                        for days_ago in range(1, 8)
+                        if len(values := observed.get((local.date() - timedelta(days=days_ago), local.hour), [])) >= 30
+                    ]
+                    value = median(daily) if len(daily) >= 3 else None
+                    baseline_cache[key] = (
+                        {"zone_id": zone, "wifi": None, "ble": value}
+                        if value is not None and value > 0 else None
+                    )
+                return baseline_cache[key]
+
             current = (
                 latest is not None
                 and -timedelta(seconds=30)
                 <= now - datetime.fromisoformat(latest["window_start"])
                 < timedelta(minutes=3)
             )
+            baseline = baseline_at(latest) if latest else None
             index = self._index(latest, baseline) if current else None
-            partial = (
-                current
-                and latest["ble_healthy"]
-                and latest["ble_count"] is not None
-                and not latest["wifi_healthy"]
-            )
             isolated = False
             if index is not None and len(windows) >= 15:
                 recent = windows[:15]
@@ -150,41 +177,65 @@ class Store:
                     (timestamps[i] - timestamps[i + 1] == timedelta(minutes=1))
                     for i in range(14)
                 ) and all(
-                    (value := self._index(m, baseline)) is not None and value < 50
+                    (value := self._index(m, baseline_at(m))) is not None and value < 50
                     for m in recent
                 )
+            history = []
+            for metric in reversed(windows[:30]):
+                value = self._index(metric, baseline_at(metric))
+                history.append({
+                    "window_start": metric["window_start"],
+                    "activity_index": round(value, 1) if value is not None else None,
+                    "wifi_count": metric.get("wifi_count"),
+                    "ble_count": metric.get("ble_count"),
+                    "wifi_healthy": metric.get("wifi_healthy", False),
+                    "ble_healthy": metric.get("ble_healthy", False),
+                })
             zones[zone] = {
                 "latest": latest if current else None,
-                "status": "unknown" if not current else "partial" if partial else
+                "status": "unknown" if not current else
                 "ready" if index is not None else "insufficient_data",
                 "activity_index": round(index, 1) if index is not None else None,
                 "experimental_isolation": isolated,
+                "baseline": baseline,
+                "history": history,
             }
+
+        health = {node["node_id"]: node for node in self.list("health")}
+        nodes = []
+        for node_id, zone in NODE_ZONES.items():
+            node = health.get(node_id)
+            if node is None:
+                nodes.append({
+                    "node_id": node_id, "zone_id": zone, "online": False,
+                    "fresh": False, "last_seen": None,
+                })
+            else:
+                fresh = node["online"] and (
+                    now - datetime.fromisoformat(node["last_seen"]) < timedelta(minutes=3)
+                )
+                nodes.append({**node, "zone_id": zone, "fresh": fresh})
+
+        incidents = [i for i in self.list("incident") if i["state"] != "resolved"]
+        incidents.sort(key=lambda i: i.get("created_at", ""), reverse=True)
+        pending = self.pending_count()
         return {
             "label": "DRILL — not monitored for emergencies",
-            "incidents": [i for i in self.list("incident") if i["state"] != "resolved"],
+            "generated_at": utc_now(),
+            "incidents": incidents,
             "zones": zones,
-            "nodes": [
-                {**node, "fresh": node["online"] and
-                 now - datetime.fromisoformat(node["last_seen"]) < timedelta(minutes=3)}
-                for node in self.list("health")
-            ],
-            "cloud_sync_delayed": bool(self.pending(1)),
+            "nodes": nodes,
+            "cloud_sync_delayed": pending > 0,
+            "cloud_sync_pending": pending,
         }
 
     @staticmethod
-    def _index(metric: dict | None, baseline: dict) -> float | None:
+    def _index(metric: dict | None, baseline: dict | None) -> float | None:
         if (
             metric is None
-            or not metric["wifi_healthy"]
             or not metric["ble_healthy"]
-            or metric["wifi_count"] is None
             or metric["ble_count"] is None
-            or not baseline.get("wifi")
-            or not baseline.get("ble")
+            or not baseline or not baseline.get("ble")
         ):
             return None
-        return 50 * (
-            metric["wifi_count"] / baseline["wifi"]
-            + metric["ble_count"] / baseline["ble"]
-        )
+        return 100 * metric["ble_count"] / baseline["ble"]

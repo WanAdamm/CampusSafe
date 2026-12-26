@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171719">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CampusSafe Drill">
+  <title>Drill phone · CampusSafe</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+  <link rel="preload" href="/assets/fonts/public-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/ibm-plex-mono-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/base.css">
+  <link rel="stylesheet" href="/assets/sos.css">
+  <script type="module" src="/assets/sos.js"></script>
+</head>
+<body class="sos-body">
+  <a class="skip-link" href="#sos-main">Skip to drill form</a>
+
+  <div class="sos-shell">
+    <header class="sos-head">
+      <div class="sos-brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M5.2 11.8a15.3 15.3 0 0 1 21.6 0" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="M9.5 16.4a9.2 9.2 0 0 1 13 0" fill="none" stroke="#8fbcf0" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="16" cy="23" r="3" fill="currentColor"/>
+        </svg>
+        <div class="sos-brand-text">
+          <span class="sos-brand-name">CampusSafe</span>
+          <a class="sos-brand-link" href="/" aria-label="Open operator dashboard">Operator dashboard</a>
+        </div>
+      </div>
+      <button id="install-btn" class="install-btn" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+        Install
+      </button>
+    </header>
+
+    <div class="drill-bar" role="note" aria-label="Drill safety notice">
+      <svg class="drill-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3.2 21 20H3L12 3.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M12 9.4v5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="12" cy="17.1" r="1" fill="currentColor"/>
+      </svg>
+      <div class="drill-bar-text">
+        <strong>DRILL — not monitored for emergencies</strong>
+        <span>Supervised practice only. No one is dispatched and USM security is not contacted.</span>
+      </div>
+    </div>
+
+    <main id="sos-main" class="sos-main">
+      <div class="sos-intro">
+        <p class="sos-context">Drill phone · USM Main Campus</p>
+        <h1>Send a practice SOS</h1>
+        <p class="sos-lede">Raise one practice alert from this phone. It appears on the operator dashboard on the Pi 5 so the team can acknowledge, dispatch, and resolve the drill.</p>
+      </div>
+
+      <p id="config-warning" class="notice-card" role="status" hidden>Drill codes are not configured on this Pi yet. Ask the operator to set a drill code and expiry before testing.</p>
+      <p id="offline-note" class="offline-note" role="status" hidden>You are offline. This page still opens, but a drill cannot be sent until you reconnect. Nothing is queued.</p>
+
+      <form id="sos-form" class="sos-form" novalidate>
+        <section class="sos-card" aria-labelledby="details-title">
+          <h2 id="details-title" class="card-title">Tester details</h2>
+
+          <div class="field">
+            <label class="field-label" for="test-id">Test ID <span class="field-optional">(volunteer alias)</span></label>
+            <input class="input" id="test-id" name="test_id" type="text" maxlength="32" pattern="[A-Za-z0-9_-]+"
+                   autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text"
+                   placeholder="volunteer_1" aria-describedby="test-id-hint test-id-error" required>
+            <p id="test-id-hint" class="field-hint">Made-up alias using letters, numbers, hyphens, or underscores. Do not use your real name, matric number, or phone number.</p>
+            <p id="test-id-error" class="field-error" hidden></p>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="drill-code">Drill code</label>
+            <div class="secret-row">
+              <input class="input" id="drill-code" name="drill_code" type="password" maxlength="128"
+                     autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Current short-lived code"
+                     aria-describedby="drill-code-hint drill-code-error" required>
+              <button id="code-toggle" class="secret-toggle" type="button" aria-label="Show drill code" aria-pressed="false">Show</button>
+            </div>
+            <p id="drill-code-hint" class="field-hint">Ask the operator for today's drill code. It expires automatically.</p>
+            <p id="drill-code-error" class="field-error" hidden></p>
+          </div>
+        </section>
+
+        <fieldset class="sos-card loc-card">
+          <legend class="card-title">Location <span class="field-optional">(optional)</span></legend>
+          <p class="loc-copy">Share GPS only if you consent. Otherwise choose a zone, or leave location unknown. GPS is requested only when you press the button below and is sent only with this drill.</p>
+
+          <div class="gps-row">
+            <button id="gps-btn" class="btn btn-secondary gps-btn" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/><circle cx="12" cy="12" r="7.5"/></svg>
+              <span id="gps-btn-label">Use my GPS location</span>
+            </button>
+            <button id="gps-clear" class="btn btn-ghost gps-clear" type="button" hidden>Remove GPS</button>
+          </div>
+          <p id="gps-status" class="gps-status" role="status">GPS not shared.</p>
+
+          <div class="field">
+            <label class="field-label" for="zone-id">Or choose a zone manually</label>
+            <select class="select" id="zone-id" name="zone_id" aria-describedby="zone-hint">
+              <option value="" selected>Location unknown — no zone chosen</option>
+              <option value="zone_a">Zone A · Anchor 1 (Pi 5)</option>
+              <option value="zone_b">Zone B · Anchor 2 (Pi 4)</option>
+              <option value="zone_c">Zone C · Call post 01</option>
+            </select>
+            <p id="zone-hint" class="field-hint">Used when GPS is not shared. You can send the drill with no location at all; the operator will see “location unknown”.</p>
+          </div>
+
+          <p id="location-summary" class="location-summary">Location to share: not shared — operator sees “location unknown”.</p>
+        </fieldset>
+
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+
+        <button id="send-btn" class="sos-send" type="submit">
+          <svg class="sos-send-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3.4 21 20H3L12 3.4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M12 9.6v4.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+            <circle cx="12" cy="17" r="1" fill="currentColor"/>
+          </svg>
+          <span class="sos-send-text">
+            <span id="send-label" class="sos-send-label">Send drill SOS</span>
+            <span id="send-sub" class="sos-send-sub">Creates one practice alert on the Pi 5</span>
+          </span>
+        </button>
+        <p class="send-note">This is not an emergency call. For a real emergency, contact campus security or emergency services directly.</p>
+      </form>
+
+      <section id="result" class="result-card" tabindex="-1" hidden></section>
+
+      <footer class="sos-foot">
+        <p>CampusSafe university drill prototype. Alerts from this page are practice drills only.</p>
+        <p>Times shown in Malaysia time (MYT).</p>
+      </footer>
+    </main>
+  </div>
+
+  <noscript>
+    <div class="noscript">This drill phone page needs JavaScript to send a practice SOS. It is not monitored for emergencies.</div>
+  </noscript>
+</body>
+</html>

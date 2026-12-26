@@ -1,0 +1,25 @@
+[Unit]
+Description=CampusSafe drill anchor scanner (not an emergency service)
+After=network-online.target bluetooth.service mosquitto.service
+Wants=network-online.target bluetooth.service
+Requires=mosquitto.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/campussafe/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/campussafe/anchor.env
+ExecStart=/opt/campussafe/.venv/bin/python -m campussafe.anchor
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=15s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_BLUETOOTH AF_PACKET
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="CampusSafe">
+  <rect width="32" height="32" rx="7" fill="#171719"/>
+  <path d="M5.2 11.8a15.3 15.3 0 0 1 21.6 0" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M9.5 16.4a9.2 9.2 0 0 1 13 0" fill="none" stroke="#8fbcf0" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="16" cy="23" r="3" fill="#ffffff"/>
+</svg>

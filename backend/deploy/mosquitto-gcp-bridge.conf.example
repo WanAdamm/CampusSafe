@@ -1,0 +1,17 @@
+# Install on Pi 5 only after the VM broker, certificate and ACLs are verified.
+# Replace placeholders using a root-owned private file; never commit passwords.
+# Existing local and tailnet listeners remain unchanged.
+connection campussafe-post-cloud
+address VM_PUBLIC_DNS_OR_IP:8883
+remote_clientid campussafe-pi5-post-bridge
+remote_username bridge_pi5
+remote_password REPLACE_WITH_PRIVATE_PASSWORD
+bridge_cafile /etc/mosquitto/campussafe-cloud-ca.crt
+bridge_insecure false
+try_private false
+cleansession false
+notifications false
+topic campussafe/sos/post_01 in 1
+topic campussafe/health/post_01 in 1
+topic campussafe/metrics/zone_c in 1
+topic campussafe/command/post_01 out 1

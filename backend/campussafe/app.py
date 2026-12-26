@@ -5,18 +5,22 @@ import logging
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 import paho.mqtt.client as mqtt
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from .config import Settings
 from .models import Baseline, Health, Metric, PhoneSOS, PostSOS
-from .storage import Store, utc_now
+from .storage import NODE_ZONES, Store, utc_now
 
 log = logging.getLogger(__name__)
-NODE_ZONES = {"anchor_1": "zone_a", "anchor_2": "zone_b", "post_01": "zone_c"}
+WEB_DIR = Path(__file__).resolve().parent / "web"
+NO_STORE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 
 
 class OperatorAuth:
@@ -33,13 +37,13 @@ class OperatorAuth:
         cached = self.cache.get(key)
         if cached and cached[1] > now:
             return cached[0]
-        if not self.settings.supabase_url or not self.settings.supabase_anon_key:
+        if not self.settings.supabase_url or not self.settings.supabase_publishable_key:
             raise HTTPException(503, "Supabase Auth is not configured")
         try:
             response = await self.client.get(
                 f"{self.settings.supabase_url}/auth/v1/user",
                 headers={
-                    "apikey": self.settings.supabase_anon_key,
+                    "apikey": self.settings.supabase_publishable_key,
                     "Authorization": f"Bearer {token}",
                 },
             )
@@ -123,10 +127,62 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
             app.state.store.close()
 
     app = FastAPI(title="CampusSafe drill gateway", lifespan=lifespan)
+    app.mount("/assets", StaticFiles(directory=WEB_DIR / "assets"), name="assets")
 
     @app.get("/healthz")
     def healthz():
         return {"status": "running", "mode": "drill"}
+
+    @app.get("/api/config")
+    def public_config():
+        expiry = settings.drill_code_expires
+        return {
+            "label": "DRILL — not monitored for emergencies",
+            "supabase_url": settings.supabase_url,
+            "supabase_publishable_key": settings.supabase_publishable_key,
+            "operator_login_configured": bool(
+                settings.supabase_url
+                and settings.supabase_publishable_key
+                and settings.operator_emails
+            ),
+            "cloud_sync_configured": bool(
+                settings.supabase_url and settings.supabase_secret_key
+            ),
+            "drill_code_configured": bool(
+                settings.drill_code
+                and expiry is not None
+                and datetime.now(timezone.utc) < expiry
+            ),
+            "server_time": utc_now(),
+        }
+
+    @app.get("/", include_in_schema=False)
+    def operator_dashboard():
+        return FileResponse(WEB_DIR / "index.html", headers=NO_STORE)
+
+    @app.get("/sos", include_in_schema=False)
+    def drill_phone():
+        return FileResponse(WEB_DIR / "sos.html", headers=NO_STORE)
+
+    @app.get("/sw.js", include_in_schema=False)
+    def service_worker():
+        return FileResponse(
+            WEB_DIR / "sw.js",
+            media_type="application/javascript",
+            headers={**NO_STORE, "Service-Worker-Allowed": "/"},
+        )
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def web_manifest():
+        return FileResponse(
+            WEB_DIR / "manifest.webmanifest",
+            media_type="application/manifest+json",
+            headers=NO_STORE,
+        )
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return FileResponse(WEB_DIR / "assets" / "icons" / "favicon-32.png")
 
     @app.post("/api/sos")
     async def phone_sos(payload: PhoneSOS, request: Request):
@@ -297,14 +353,14 @@ def process_mqtt(app: FastAPI, topic: str, payload: bytes) -> bool:
 
 async def sync_outbox(app: FastAPI, settings: Settings):
     while True:
-        if settings.supabase_url and settings.supabase_service_key:
+        if settings.supabase_url and settings.supabase_secret_key:
             for kind, key, raw, updated in app.state.store.pending():
                 try:
                     response = await app.state.http.post(
                         f"{settings.supabase_url}/rest/v1/gateway_records?on_conflict=kind,key",
                         headers={
-                            "apikey": settings.supabase_service_key,
-                            "Authorization": f"Bearer {settings.supabase_service_key}",
+                            "apikey": settings.supabase_secret_key,
+                            "Authorization": f"Bearer {settings.supabase_secret_key}",
                             "Prefer": "resolution=merge-duplicates,return=minimal",
                         },
                         json={"kind": kind, "key": key, "data": json.loads(raw),

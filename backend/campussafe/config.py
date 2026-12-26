@@ -1,6 +1,11 @@
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BACKEND_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
 @dataclass(frozen=True)
@@ -12,8 +17,8 @@ class Settings:
     mqtt_password: str = ""
     mqtt_ca_file: str = ""
     supabase_url: str = ""
-    supabase_anon_key: str = ""
-    supabase_service_key: str = ""
+    supabase_publishable_key: str = ""
+    supabase_secret_key: str = ""
     operator_emails: tuple[str, ...] = ()
     drill_code: str = ""
     drill_code_expires: datetime | None = None
@@ -21,6 +26,8 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        # Local backend/.env fills only unset variables; systemd env still wins in production.
+        load_dotenv(BACKEND_ENV_FILE, override=False)
         expiry = os.getenv("CAMPUSSAFE_DRILL_CODE_EXPIRES", "")
         parsed = datetime.fromisoformat(expiry.replace("Z", "+00:00")) if expiry else None
         if parsed and parsed.tzinfo is None:
@@ -33,8 +40,12 @@ class Settings:
             mqtt_password=os.getenv("CAMPUSSAFE_MQTT_PASSWORD", ""),
             mqtt_ca_file=os.getenv("CAMPUSSAFE_MQTT_CA_FILE", ""),
             supabase_url=os.getenv("SUPABASE_URL", "").rstrip("/"),
-            supabase_anon_key=os.getenv("SUPABASE_ANON_KEY", ""),
-            supabase_service_key=os.getenv("SUPABASE_SERVICE_ROLE_KEY", ""),
+            supabase_publishable_key=(
+                os.getenv("SUPABASE_PUBLISHABLE_KEY") or os.getenv("SUPABASE_ANON_KEY", "")
+            ),
+            supabase_secret_key=(
+                os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+            ),
             operator_emails=tuple(
                 email.strip().lower()
                 for email in os.getenv("CAMPUSSAFE_OPERATOR_EMAILS", "").split(",")

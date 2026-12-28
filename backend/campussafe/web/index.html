@@ -10,8 +10,8 @@
   <link rel="preload" href="/assets/fonts/public-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/base.css">
-  <link rel="stylesheet" href="/assets/dashboard.css">
-  <script type="module" src="/assets/dashboard.js"></script>
+  <link rel="stylesheet" href="/assets/dashboard.v2.css">
+  <script type="module" src="/assets/dashboard.v2.js"></script>
 </head>
 <body class="dashboard-body">
   <a class="skip-link" href="#main-content">Skip to dashboard</a>
@@ -194,15 +194,40 @@
               </div>
               <div class="layer-toggles" role="group" aria-label="Map layers">
                 <button class="layer-toggle is-on" id="layer-incidents" type="button" aria-pressed="true">Incidents</button>
+                <button class="layer-toggle is-on" id="layer-ble-activity" type="button" aria-pressed="true">BLE activity</button>
+                <button class="layer-toggle is-on" id="layer-shuttles" type="button" aria-pressed="true">Shuttles</button>
               </div>
             </header>
             <div class="map-tools">
               <label class="map-search" for="map-building-select">Find building
                 <select id="map-building-select" disabled><option value="">Loading names…</option></select>
               </label>
-              <div class="map-zoom-controls" role="group" aria-label="Map zoom">
-                <button id="map-zoom-out" class="map-zoom-button" type="button" aria-label="Zoom map out" disabled>−</button>
-                <button id="map-zoom-in" class="map-zoom-button" type="button" aria-label="Zoom map in">+</button>
+              <div class="map-tool-actions">
+                <button id="pin-mode-toggle" class="btn btn-secondary pin-toggle" type="button" aria-expanded="false" aria-controls="pin-panel">Place device</button>
+                <div class="map-zoom-controls" role="group" aria-label="Map zoom">
+                  <button id="map-zoom-out" class="map-zoom-button" type="button" aria-label="Zoom map out" disabled>−</button>
+                  <button id="map-zoom-in" class="map-zoom-button" type="button" aria-label="Zoom map in">+</button>
+                </div>
+              </div>
+            </div>
+            <div id="pin-panel" class="pin-panel" hidden>
+              <div class="pin-panel-head">
+                <div class="pin-select-field">
+                  <label class="field-label" for="pin-device-select">Device pin</label>
+                  <select id="pin-device-select" class="select pin-device-select">
+                    <option value="anchor_1">Zone A anchor</option>
+                    <option value="anchor_2">Zone B anchor</option>
+                    <option value="post_01">Zone C call post</option>
+                  </select>
+                </div>
+                <p id="pin-summary" class="pin-summary"></p>
+              </div>
+              <p class="pin-instruction">Click inside the campus boundary to preview a location, or focus the map and use arrow keys. Pins are saved on the Pi 5 as operator-placed device locations — not surveyed boundaries or GPS-verified positions.</p>
+              <p id="pin-preview-status" class="pin-preview-status" role="status" aria-live="polite"></p>
+              <div class="pin-actions">
+                <button id="pin-save" class="btn btn-primary pin-action" type="button" disabled>Save pin</button>
+                <button id="pin-remove" class="btn btn-secondary pin-action" type="button" disabled>Remove saved pin</button>
+                <button id="pin-cancel" class="btn btn-ghost pin-action" type="button" disabled>Clear preview</button>
               </div>
             </div>
             <div id="map-wrap" class="map-wrap" tabindex="0" aria-label="Campus map; zoom in to read building labels and scroll to explore">
@@ -217,10 +242,14 @@
               <span class="key-item"><span class="key-swatch key-swatch-pitch"></span>Fields</span>
               <span class="key-item"><span class="key-swatch key-swatch-water"></span>Water</span>
               <span class="key-item"><span class="key-swatch key-swatch-incident"></span>GPS drill report (number = reports at point)</span>
+              <span class="key-item"><span class="key-swatch key-swatch-device-pin"></span>Operator-placed device pin (not GPS-verified)</span>
+              <span class="key-item"><span class="key-swatch key-swatch-ble-activity"></span>BLE activity halo (latest healthy 60-second count, not people)</span>
               <span>Zone-only and out-of-bounds reports are listed above, not pinned to a guessed location.</span>
             </div>
+            <div id="shuttle-legend" class="shuttle-legend" role="group" aria-label="Campus shuttle tracking legend" hidden></div>
+            <div id="ble-activity-legend" class="ble-legend" role="group" aria-label="Latest BLE activity legend" hidden></div>
             <p class="map-drill-label">DRILL — not monitored for emergencies.</p>
-            <p class="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL 1.0 · Boundary: OSM relation 11203707. GPS position and accuracy are reported by the tester’s device, not verified by CampusSafe.</p>
+            <p class="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL 1.0 · Boundary: OSM relation 11203707. GPS position and accuracy are reported by the tester’s device, not verified by CampusSafe. Device pins are operator-placed locations saved on the Pi 5, not surveyed boundaries or GPS-verified positions.</p>
           </section>
 
           <div class="lower-grid">
@@ -237,6 +266,13 @@
                 <span>Status</span>
               </div>
               <ul id="zone-list" class="zone-list"></ul>
+              <div class="zone-avg">
+                <div class="zone-avg-head">
+                  <h3 id="zone-avg-title" class="zone-avg-title">10-minute average BLE count</h3>
+                  <span class="zone-avg-sub">Mean per healthy 60-second window</span>
+                </div>
+                <div id="zone-avg-chart" class="zone-avg-chart" aria-labelledby="zone-avg-title"></div>
+              </div>
             </section>
 
             <section class="panel trend-panel" aria-labelledby="trend-title">

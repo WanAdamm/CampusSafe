@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -231,7 +232,9 @@ def test_public_config_and_app_shell_routes(tmp_path):
         assert "Wi-Fi baseline count" not in dashboard.text
         assert 'id="baseline-dialog"' not in dashboard.text
         assert "same MYT hour on three prior days" in dashboard.text
-        assert "/assets/dashboard.js" in dashboard.text
+        assert "/assets/dashboard.v2.js" in dashboard.text
+        assert "/assets/dashboard.v2.css" in dashboard.text
+        assert 'id="pin-mode-toggle"' in dashboard.text
         assert "no-store" in dashboard.headers["cache-control"]
 
         phone = app.get("/sos")
@@ -249,10 +252,16 @@ def test_public_config_and_app_shell_routes(tmp_path):
         assert "javascript" in worker.headers["content-type"]
         assert worker.headers["service-worker-allowed"] == "/"
         assert "/api/" in worker.text
+        assert "campussafe-shell-v2" in worker.text
+        assert '"/sos"' in worker.text
 
         assert app.get("/assets/base.css").status_code == 200
-        assert app.get("/assets/dashboard.js").status_code == 200
+        dashboard_js = app.get("/assets/dashboard.v2.js")
+        assert dashboard_js.status_code == 200
+        assert dashboard_js.headers["cache-control"] == "no-cache"
+        assert app.get("/assets/dashboard.v2.css").status_code == 200
         assert app.get("/assets/sos.js").status_code == 200
+        assert "/assets/dashboard.js" not in dashboard.text
         icon = app.get("/assets/icons/icon-192.png")
         assert icon.status_code == 200
         assert icon.headers["content-type"] == "image/png"
@@ -306,6 +315,74 @@ def test_snapshot_exposes_history_baselines_expected_nodes_and_pending_count(cli
     assert snapshot["cloud_sync_pending"] >= 1
 
 
+def test_device_pins_are_seeded_validated_and_operator_managed(client):
+    pins = client.get("/api/dashboard", headers=headers()).json()["pins"]
+    assert [pin["node_id"] for pin in pins] == ["anchor_1", "anchor_2", "post_01"]
+    assert [pin["zone_id"] for pin in pins] == ["zone_a", "zone_b", "zone_c"]
+    assert pins[0]["latitude"] == pytest.approx(5.3558745083700705)
+    assert pins[0]["longitude"] == pytest.approx(100.30038758455308)
+    assert pins[1]["latitude"] == pytest.approx(5.356242237591961)
+    assert pins[1]["longitude"] == pytest.approx(100.30057927038594)
+    assert pins[2]["latitude"] == pytest.approx(5.355911641848173)
+    assert pins[2]["longitude"] == pytest.approx(100.30033700012709)
+
+    new_point = {"latitude": 5.3574323, "longitude": 100.3035504}
+    assert client.put("/api/pins/anchor_1", json=new_point).status_code == 401
+    assert client.delete("/api/pins/anchor_1").status_code == 401
+    assert client.put("/api/pins/unknown", headers=headers(), json=new_point).status_code == 404
+    assert client.delete("/api/pins/unknown", headers=headers()).status_code == 404
+    assert client.put("/api/pins/anchor_1", headers=headers(),
+                      json={"latitude": 95, "longitude": 100.3}).status_code == 422
+    assert client.put("/api/pins/anchor_1", headers=headers(),
+                      json={"latitude": True, "longitude": 100.3}).status_code == 422
+
+    outside = client.put("/api/pins/anchor_1", headers=headers(),
+                         json={"latitude": 5.35205, "longitude": 100.31099})
+    assert outside.status_code == 422
+    assert "campus boundary" in outside.json()["detail"].lower()
+    unchanged = client.get("/api/dashboard", headers=headers()).json()["pins"][0]
+    assert unchanged["latitude"] == pytest.approx(5.3558745083700705)
+
+    moved = client.put("/api/pins/anchor_1", headers=headers(), json=new_point)
+    assert moved.status_code == 200
+    saved = moved.json()
+    assert saved["node_id"] == "anchor_1"
+    assert saved["zone_id"] == "zone_a"
+    assert saved["latitude"] == pytest.approx(new_point["latitude"])
+    assert saved["longitude"] == pytest.approx(new_point["longitude"])
+    assert saved["updated_at"]
+    assert "updated_by" not in saved
+    pins = client.get("/api/dashboard", headers=headers()).json()["pins"]
+    assert pins[0]["latitude"] == pytest.approx(new_point["latitude"])
+    assert pins[0]["longitude"] == pytest.approx(new_point["longitude"])
+
+    removed = client.delete("/api/pins/anchor_1", headers=headers())
+    assert removed.status_code == 200
+    assert removed.json() == {"node_id": "anchor_1", "removed": True}
+    assert [pin["node_id"] for pin in
+            client.get("/api/dashboard", headers=headers()).json()["pins"]] == [
+                "anchor_2", "post_01"
+            ]
+    assert client.delete("/api/pins/anchor_1", headers=headers()).json()["removed"] is False
+
+
+def test_removed_seed_pin_stays_removed_after_store_reopen(tmp_path):
+    path = str(tmp_path / "pins.sqlite3")
+    store = Store(path)
+    assert store.pending_count() == 0
+    assert store.delete("device_pin", "anchor_1") is True
+    store.close()
+
+    reopened = Store(path)
+    try:
+        assert [pin["node_id"] for pin in reopened.snapshot()["pins"]] == [
+            "anchor_2", "post_01"
+        ]
+        assert reopened.pending_count() == 0
+    finally:
+        reopened.close()
+
+
 def test_outbox_syncs_aggregates_to_supabase_without_identifiers():
     async def scenario():
         store = Store(":memory:")
@@ -331,3 +408,11 @@ def test_outbox_syncs_aggregates_to_supabase_without_identifiers():
         store.close()
 
     asyncio.run(scenario())
+
+def test_store_uses_in_memory_temp_files_and_service_isolates_tmp(tmp_path):
+    store = Store(str(tmp_path / "gateway.sqlite3"))
+    assert store.db.execute("PRAGMA temp_store").fetchone()[0] == 2
+    store.close()
+    unit = (Path(__file__).resolve().parents[1] / "deploy" / "campussafe.service").read_text()
+    assert "ProtectSystem=strict" in unit
+    assert "PrivateTmp=true" in unit

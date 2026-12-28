@@ -13,6 +13,25 @@ const NODES = [
   { id: "anchor_2", name: "Anchor 2", zone: "zone_b" },
   { id: "post_01", name: "Call post 01", zone: "zone_c" },
 ];
+const PIN_DEVICE_ORDER = ["anchor_1", "anchor_2", "post_01"];
+const PIN_DEVICES = {
+  anchor_1: { label: "Zone A anchor", short: "A" },
+  anchor_2: { label: "Zone B anchor", short: "B" },
+  post_01: { label: "Zone C call post", short: "C" },
+};
+
+const SHUTTLE_ROUTE_ORDER = ["A", "B", "C", "D", "E", "T310"];
+const SHUTTLE_ROUTES = {
+  A: { name: "Laluan A", summary: "Aman Damai loop", color: "#C73A22" },
+  B: { name: "Laluan B", summary: "Padang Kawad loop via SOLLAT", color: "#2B62E3" },
+  C: { name: "Laluan C", summary: "Padang Kawad loop via Permatang Pelajar", color: "#23803A" },
+  D: { name: "Laluan D", summary: "M07, Jejantas, M01", color: "#7A4CC2" },
+  E: { name: "Laluan E", summary: "M07 to main campus loop", color: "#C92D66" },
+  T310: { name: "Rapid Penang T310", summary: "Campus and Queensbay Mall", color: "#475569" },
+};
+const SHUTTLE_LIVE_SECONDS = 60;
+const SHUTTLE_HIDE_SECONDS = 300;
+const SHUTTLE_FUTURE_SKEW_SECONDS = 30;
 
 const STATE_COPY = {
   received: { pill: "pill-warning", label: "Received", hint: "Waiting for operator acknowledgement." },
@@ -74,13 +93,19 @@ const state = {
   loggingIn: false,
   chime: false,
   audioCtx: null,
-  layers: { incidents: true },
+  layers: { incidents: true, bleActivity: true, shuttles: true },
   trendZone: "zone_a",
   pendingIncidents: new Set(),
   map: null,
   mapData: null,
   mapLoading: true,
+  shuttleRoutes: null,
   mapZoom: 1,
+  pinMode: false,
+  pinDevice: "anchor_1",
+  pinPreview: null,
+  pinSaving: false,
+  pinMessage: "",
   lastEmail: "",
   refreshPromise: null,
   toastTimer: null,
@@ -953,12 +978,656 @@ function locationPlacement(incident) {
   return { mapped: true, point: [incident.longitude, incident.latitude] };
 }
 
+function snapshotPins() {
+  return state.snapshot && Array.isArray(state.snapshot.pins) ? state.snapshot.pins : [];
+}
+
+function activeCallPostIncident() {
+  const incidents = state.snapshot && Array.isArray(state.snapshot.incidents)
+    ? state.snapshot.incidents
+    : [];
+  return incidents.some((incident) => incident
+    && incident.state !== "resolved"
+    && (incident.source === "call_post" || incident.location_source === "fixed_post"));
+}
+
+function pinDeviceLabel(nodeId) {
+  return PIN_DEVICES[nodeId]?.label || nodeId;
+}
+
+function selectedSavedPin() {
+  return snapshotPins().find((pin) => pin && pin.node_id === state.pinDevice) || null;
+}
+
+function mapCoordinates(svgX, svgY) {
+  if (!state.mapData || !Array.isArray(state.mapData.bounds)) return null;
+  const [west, south, east, north] = state.mapData.bounds;
+  const longitude = west + (svgX - 20) * (east - west) / 860;
+  const latitude = north - (svgY - 25) * (north - south) / 415;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  return { latitude, longitude };
+}
+
+function setPinPreviewAt(svgX, svgY) {
+  const coords = mapCoordinates(svgX, svgY);
+  if (!coords) {
+    state.pinPreview = null;
+    state.pinMessage = "Campus map is unavailable; cannot preview a device pin.";
+    renderMap();
+    return false;
+  }
+  if (!onCampus(coords.latitude, coords.longitude)) {
+    state.pinPreview = null;
+    state.pinMessage = "Outside the campus boundary — choose a point inside the mapped campus.";
+    renderMap();
+    return false;
+  }
+  state.pinPreview = { nodeId: state.pinDevice, ...coords };
+  state.pinMessage = "";
+  renderMap();
+  return true;
+}
+
+function movePinPreviewBy(dx, dy) {
+  const start = state.pinPreview
+    ? mapPosition([state.pinPreview.longitude, state.pinPreview.latitude])
+    : (() => {
+        const saved = selectedSavedPin();
+        return saved && Number.isFinite(saved.latitude) && Number.isFinite(saved.longitude)
+          ? mapPosition([saved.longitude, saved.latitude])
+          : [450, 232.5];
+      })();
+  setPinPreviewAt(start[0] + dx, start[1] + dy);
+}
+
+function setPinMode(active) {
+  state.pinMode = active;
+  state.pinPreview = null;
+  state.pinMessage = "";
+  $("map-wrap")?.classList.toggle("is-pinning", active);
+  renderMap();
+}
+
+function updatePinPanel() {
+  const toggle = $("pin-mode-toggle");
+  if (!toggle) return;
+  const panel = $("pin-panel");
+  const select = $("pin-device-select");
+  const summary = $("pin-summary");
+  const status = $("pin-preview-status");
+  const save = $("pin-save");
+  const remove = $("pin-remove");
+  const cancel = $("pin-cancel");
+  const label = pinDeviceLabel(state.pinDevice);
+  const saved = selectedSavedPin();
+  toggle.textContent = state.pinMode ? "Done placing" : "Place device";
+  toggle.setAttribute("aria-expanded", state.pinMode ? "true" : "false");
+  toggle.classList.toggle("is-active", state.pinMode);
+  if (panel) panel.hidden = !state.pinMode;
+  if (select && PIN_DEVICES[state.pinDevice]) select.value = state.pinDevice;
+  if (summary) {
+    summary.textContent = `${snapshotPins().length} of ${PIN_DEVICE_ORDER.length} pins saved on Pi 5 · operator-placed, not GPS-verified`;
+  }
+  if (status) {
+    const preview = state.pinPreview;
+    if (state.pinMessage) {
+      status.textContent = state.pinMessage;
+    } else if (preview) {
+      status.textContent = `Preview ${pinDeviceLabel(preview.nodeId)} at ${preview.latitude.toFixed(6)}, ${preview.longitude.toFixed(6)}. Click Save to store this operator-placed location on the Pi 5; it is not GPS-verified.`;
+    } else if (saved) {
+      status.textContent = `${label} is saved at ${saved.latitude.toFixed(6)}, ${saved.longitude.toFixed(6)} — operator-placed device location, not GPS-verified.`;
+    } else {
+      status.textContent = `${label} has no saved pin. Click inside the campus boundary to preview a location.`;
+    }
+  }
+  if (save) {
+    save.disabled = !state.pinPreview || state.pinSaving;
+    save.textContent = state.pinSaving
+      ? "Saving…"
+      : saved && state.pinPreview ? "Move pin to preview" : "Save pin";
+  }
+  if (remove) remove.disabled = !saved || state.pinSaving;
+  if (cancel) cancel.disabled = !state.pinPreview || state.pinSaving;
+}
+
+async function savePinPreview() {
+  if (!state.pinPreview || state.pinSaving) return false;
+  const preview = state.pinPreview;
+  state.pinSaving = true;
+  state.pinMessage = "";
+  updatePinPanel();
+  try {
+    const saved = await authedFetch(`/api/pins/${encodeURIComponent(preview.nodeId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ latitude: preview.latitude, longitude: preview.longitude }),
+    });
+    if (state.snapshot) {
+      const current = snapshotPins();
+      const pins = current.map((pin) => pin && pin.node_id === saved.node_id ? saved : pin);
+      if (!current.some((pin) => pin && pin.node_id === saved.node_id)) pins.push(saved);
+      state.snapshot = { ...state.snapshot, pins };
+    }
+    state.pinPreview = null;
+    showToast(`${pinDeviceLabel(saved.node_id)} pin saved on the Pi 5 as an operator-placed location.`);
+    return true;
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 401) {
+      forceSignOut("Your operator session has ended. Sign in again.");
+      return false;
+    }
+    if (failure instanceof ApiError && failure.status === 403) {
+      forceSignOut("This account is not an authorised drill operator.");
+      return false;
+    }
+    state.pinMessage = failure instanceof ApiError && failure.message
+      ? failure.message
+      : "Cannot reach the Pi gateway to save the pin.";
+    showToast(state.pinMessage, "error");
+    return false;
+  } finally {
+    state.pinSaving = false;
+    renderMap();
+  }
+}
+
+async function removeSavedPin() {
+  const saved = selectedSavedPin();
+  if (!saved || state.pinSaving) return false;
+  const label = pinDeviceLabel(saved.node_id);
+  if (typeof window.confirm === "function"
+    && !window.confirm(`Remove the saved ${label} pin from the Pi 5?`)) return false;
+  state.pinSaving = true;
+  state.pinMessage = "";
+  updatePinPanel();
+  try {
+    await authedFetch(`/api/pins/${encodeURIComponent(saved.node_id)}`, { method: "DELETE" });
+    if (state.snapshot) {
+      state.snapshot = {
+        ...state.snapshot,
+        pins: snapshotPins().filter((pin) => pin && pin.node_id !== saved.node_id),
+      };
+    }
+    state.pinPreview = null;
+    showToast(`${label} pin removed from the Pi 5.`);
+    return true;
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 401) {
+      forceSignOut("Your operator session has ended. Sign in again.");
+      return false;
+    }
+    if (failure instanceof ApiError && failure.status === 403) {
+      forceSignOut("This account is not an authorised drill operator.");
+      return false;
+    }
+    state.pinMessage = failure instanceof ApiError && failure.message
+      ? failure.message
+      : "Cannot reach the Pi gateway to remove the pin.";
+    showToast(state.pinMessage, "error");
+    return false;
+  } finally {
+    state.pinSaving = false;
+    renderMap();
+  }
+}
+
+function renderMapPins() {
+  const group = state.map?.pins;
+  if (!group) return;
+  group.replaceChildren();
+  if (!state.mapData) return;
+  const callPostAlert = activeCallPostIncident();
+  for (const pin of snapshotPins()) {
+    if (!pin || !Number.isFinite(pin.latitude) || !Number.isFinite(pin.longitude)) continue;
+    if (!onCampus(pin.latitude, pin.longitude)) continue;
+    const info = PIN_DEVICES[pin.node_id] || { label: pin.node_id, short: "?" };
+    const [x, y] = mapPosition([pin.longitude, pin.latitude]);
+    const incidentActive = callPostAlert && pin.node_id === "post_01";
+    const classes = [
+      "device-pin",
+      state.pinMode && pin.node_id === state.pinDevice ? "is-selected" : "",
+      incidentActive ? "is-incident" : "",
+    ].filter(Boolean).join(" ");
+    group.append(svgEl("g", {
+      class: classes,
+      transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})`,
+      "data-node-id": pin.node_id,
+      "data-incident-active": incidentActive ? "true" : null,
+    },
+      svgEl("path", {
+        class: "device-pin-shape",
+        d: "M0 0 C-4 -7 -9 -12 -9 -18 A9 9 0 1 1 9 -18 C9 -12 4 -7 0 0 Z",
+      }),
+      svgEl("text", { class: "device-pin-letter", y: -14.4, "text-anchor": "middle", text: info.short }),
+      svgEl("title", {
+        text: incidentActive
+          ? `Operator-placed device location: ${info.label}. Active call-post drill incident; pin shown red. Not a surveyed boundary or GPS-verified position. ${pin.latitude.toFixed(6)}, ${pin.longitude.toFixed(6)}.`
+          : `Operator-placed device location: ${info.label}. Not a surveyed boundary or GPS-verified position. ${pin.latitude.toFixed(6)}, ${pin.longitude.toFixed(6)}.`,
+      }),
+    ));
+  }
+  const preview = state.pinPreview;
+  if (preview) {
+    const info = PIN_DEVICES[preview.nodeId] || { label: preview.nodeId, short: "?" };
+    const [x, y] = mapPosition([preview.longitude, preview.latitude]);
+    group.append(svgEl("g", {
+      class: "device-pin is-preview",
+      transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})`,
+      "data-node-id": preview.nodeId,
+    },
+      svgEl("path", {
+        class: "device-pin-shape",
+        d: "M0 0 C-4 -7 -9 -12 -9 -18 A9 9 0 1 1 9 -18 C9 -12 4 -7 0 0 Z",
+      }),
+      svgEl("text", { class: "device-pin-letter", y: -14.4, "text-anchor": "middle", text: info.short }),
+      svgEl("title", {
+        text: `Preview operator-placed device location: ${info.label}. ${preview.latitude.toFixed(6)}, ${preview.longitude.toFixed(6)}. Not GPS-verified.`,
+      }),
+    ));
+  }
+}
+
+const BLE_WINDOW_FUTURE_MS = 30 * 1000;
+const BLE_WINDOW_MAX_AGE_MS = 3 * 60 * 1000;
+
+function latestBleReading(zoneId) {
+  const snapshot = state.snapshot;
+  const zone = snapshot && snapshot.zones ? snapshot.zones[zoneId] : null;
+  const latest = zone && zone.latest ? zone.latest : null;
+  if (!latest || latest.ble_healthy !== true) return null;
+  const count = latest.ble_count;
+  if (typeof count !== "number" || !Number.isFinite(count) || count < 0) return null;
+  const generated = parseIso(snapshot.generated_at);
+  const windowStart = parseIso(latest.window_start);
+  if (!generated || !windowStart) return null;
+  const age = generated.getTime() - windowStart.getTime();
+  if (age < -BLE_WINDOW_FUTURE_MS || age >= BLE_WINDOW_MAX_AGE_MS) return null;
+  return { count, window_start: latest.window_start };
+}
+
+function bleHeatStyle(count, maxCount) {
+  if (count === 0) {
+    return { level: "zero", color: "#607f95", ratio: 0 };
+  }
+  const ratio = maxCount > 0 ? Math.min(1, count / maxCount) : 0;
+  const low = [94, 194, 230];
+  const mid = [245, 215, 110];
+  const high = [244, 168, 79];
+  const from = ratio <= 0.5 ? low : mid;
+  const to = ratio <= 0.5 ? mid : high;
+  const amount = ratio <= 0.5 ? ratio * 2 : (ratio - 0.5) * 2;
+  const color = `#${from.map((channel, index) => Math.round(
+    channel + (to[index] - channel) * amount,
+  ).toString(16).padStart(2, "0")).join("")}`;
+  return {
+    level: ratio >= 0.67 ? "high" : ratio >= 0.34 ? "medium" : "low",
+    color,
+    ratio,
+  };
+}
+
+function bleActivityModel() {
+  const readings = ZONE_ORDER.map((zoneId) => {
+    const reading = latestBleReading(zoneId);
+    return {
+      zoneId,
+      zone: ZONES[zoneId],
+      reading,
+      count: reading ? reading.count : null,
+    };
+  });
+  const maxCount = readings.reduce(
+    (max, entry) => entry.reading ? Math.max(max, entry.count) : max,
+    0,
+  );
+  return readings.map((entry) => ({
+    ...entry,
+    heat: entry.reading ? bleHeatStyle(entry.count, maxCount) : null,
+  }));
+}
+
+function renderBleLegend(model) {
+  const container = $("ble-activity-legend");
+  if (!container) return;
+  container.hidden = !state.layers.bleActivity;
+  container.replaceChildren();
+  if (!state.layers.bleActivity) return;
+  const hasReadings = model.some((entry) => entry.reading);
+  const list = el("ul", { class: "ble-legend-list" }, ...model.map((entry) => {
+    const available = Boolean(entry.reading);
+    return el("li", {
+      class: `ble-legend-item${available ? "" : " is-unavailable"}`,
+      "data-zone-id": entry.zoneId,
+    },
+      el("span", {
+        class: `ble-legend-swatch${available ? ` is-${entry.heat.level}` : " is-unavailable"}`,
+        "aria-hidden": "true",
+        style: available ? `background-color: ${entry.heat.color};` : null,
+      }),
+      el("span", { class: "ble-legend-zone", text: entry.zone.label }),
+      el("span", {
+        class: "ble-legend-value num",
+        text: available
+          ? `${entry.count} radio${entry.count === 1 ? "" : "s"}`
+          : "No current reading",
+      }),
+    );
+  }));
+  container.append(
+    el("div", { class: "ble-legend-head" },
+      el("h3", { class: "ble-legend-title", text: "Latest BLE activity" }),
+      el("p", {
+        class: "ble-legend-sub",
+        text: hasReadings
+          ? "Current healthy 60-second BLE window at each device pin; colour scales to the highest current count."
+          : "Waiting for current healthy 60-second BLE windows from the Pi gateway.",
+      }),
+    ),
+    list,
+    el("p", {
+      class: "ble-legend-note",
+      text: "Observed radios, not people or geographic coverage.",
+    }),
+  );
+}
+
+function renderBleActivity(model = bleActivityModel()) {
+  renderBleLegend(model);
+  const group = state.map && state.map.activity;
+  if (!group) return;
+  group.replaceChildren();
+  if (!state.layers.bleActivity || !state.mapData) return;
+  const pinsByNode = new Map(
+    snapshotPins()
+      .filter((pin) => pin && pin.node_id)
+      .map((pin) => [pin.node_id, pin]),
+  );
+  for (const entry of model) {
+    if (!entry.reading) continue;
+    const pin = pinsByNode.get(entry.zone.nodeId);
+    if (!pin || !Number.isFinite(pin.latitude) || !Number.isFinite(pin.longitude)) continue;
+    if (!onCampus(pin.latitude, pin.longitude)) continue;
+    const zero = entry.count === 0;
+    const [x, y] = mapPosition([pin.longitude, pin.latitude]);
+    const countLabel = `${entry.count} observed BLE radio${entry.count === 1 ? "" : "s"}`;
+    group.append(svgEl("g", {
+      class: `ble-halo is-${entry.heat.level}`,
+      transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})`,
+      "data-zone-id": entry.zoneId,
+      "data-node-id": pin.node_id,
+      "data-ble-count": entry.count,
+      "data-heat-level": entry.heat.level,
+    },
+      svgEl("circle", {
+        class: "ble-halo-glow",
+        r: 44,
+        fill: entry.heat.color,
+        "fill-opacity": zero ? "0.10" : "0.26",
+        filter: "url(#ble-halo-blur)",
+      }),
+      svgEl("circle", {
+        class: "ble-halo-ring",
+        r: 20,
+        fill: "none",
+        stroke: entry.heat.color,
+        "stroke-width": 1.5,
+        "stroke-opacity": zero ? "0.55" : "0.8",
+        "stroke-dasharray": zero ? "2 3" : null,
+      }),
+      svgEl("title", {
+        text: `${entry.zone.label}: ${countLabel} in the latest healthy 60-second window (${fmtClock(entry.reading.window_start)} MYT) at the operator-placed ${pinDeviceLabel(pin.node_id)} pin. Observed radios, not people or geographic coverage.`,
+      }),
+    ));
+  }
+}
+
+function shuttleFeedState() {
+  const data = state.snapshot && state.snapshot.shuttles;
+  return data && typeof data === "object" ? data : null;
+}
+
+function shuttleModel(nowMs = Date.now()) {
+  const feed = shuttleFeedState();
+  const status = feed && typeof feed.status === "string" ? feed.status : "unconfigured";
+  const source = feed && typeof feed.source === "string" && feed.source.trim()
+    ? feed.source.trim()
+    : "Approved shuttle feed";
+  const fetchedAt = feed && typeof feed.fetched_at === "string" ? feed.fetched_at : null;
+  const liveAfter = feed && typeof feed.live_after_seconds === "number" && Number.isFinite(feed.live_after_seconds)
+    ? feed.live_after_seconds
+    : SHUTTLE_LIVE_SECONDS;
+  const hideAfter = feed && typeof feed.hide_after_seconds === "number" && Number.isFinite(feed.hide_after_seconds)
+    ? feed.hide_after_seconds
+    : SHUTTLE_HIDE_SECONDS;
+  const buses = [];
+  let hidden = 0;
+  let invalid = 0;
+  let offMap = 0;
+  const rawBuses = feed && Array.isArray(feed.buses) ? feed.buses : [];
+  for (const raw of rawBuses) {
+    if (!raw || typeof raw !== "object") { invalid += 1; continue; }
+    const routeId = typeof raw.route_id === "string" ? raw.route_id : "";
+    const route = SHUTTLE_ROUTES[routeId];
+    const latitude = raw.latitude;
+    const longitude = raw.longitude;
+    if (!route || !Number.isFinite(latitude) || !Number.isFinite(longitude)
+      || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      invalid += 1;
+      continue;
+    }
+    const fix = parseIso(raw.fix_at);
+    if (!fix) { invalid += 1; continue; }
+    const ageSeconds = (nowMs - fix.getTime()) / 1000;
+    if (!Number.isFinite(ageSeconds) || ageSeconds < -SHUTTLE_FUTURE_SKEW_SECONDS) {
+      invalid += 1;
+      continue;
+    }
+    const age = Math.max(0, ageSeconds);
+    if (age > hideAfter) { hidden += 1; continue; }
+    if (state.mapData) {
+      const [x, y] = mapPosition([longitude, latitude]);
+      if (x < 14 || x > 886 || y < 14 || y > 451) { offMap += 1; continue; }
+    }
+    buses.push({
+      id: typeof raw.id === "string" && raw.id ? raw.id : `${routeId}-${buses.length}`,
+      routeId,
+      route,
+      latitude,
+      longitude,
+      heading: typeof raw.heading === "number" && Number.isFinite(raw.heading) ? raw.heading : null,
+      fixAt: raw.fix_at,
+      ageSeconds: Math.max(0, Math.round(age)),
+      phase: age < liveAfter ? "live" : "ageing",
+    });
+  }
+  buses.sort((a, b) => SHUTTLE_ROUTE_ORDER.indexOf(a.routeId) - SHUTTLE_ROUTE_ORDER.indexOf(b.routeId)
+    || String(a.id).localeCompare(String(b.id)));
+  return { status, source, fetchedAt, liveAfter, hideAfter, buses, hidden, invalid, offMap };
+}
+
+function layoutShuttleBuses(buses) {
+  const placed = [];
+  const result = [];
+  for (const bus of buses) {
+    const [baseX, baseY] = mapPosition([bus.longitude, bus.latitude]);
+    let chosen = null;
+    const candidates = [[0, 0]];
+    for (let ring = 1; ring <= 4; ring += 1) {
+      const radius = 26 * ring;
+      const steps = 8 * ring;
+      for (let step = 0; step < steps; step += 1) {
+        const angle = (Math.PI * 2 * step) / steps;
+        candidates.push([Math.cos(angle) * radius, Math.sin(angle) * radius]);
+      }
+    }
+    for (const [dx, dy] of candidates) {
+      const x = baseX + dx;
+      const y = baseY + dy;
+      if (x < 14 || x > 886 || y < 14 || y > 451) continue;
+      if (placed.every((point) => Math.hypot(point.x - x, point.y - y) >= 26)) {
+        chosen = { x, y };
+        break;
+      }
+    }
+    if (!chosen) chosen = { x: baseX, y: baseY };
+    placed.push(chosen);
+    result.push({ bus, x: chosen.x, y: chosen.y });
+  }
+  return result;
+}
+
+function renderShuttleLegend(model) {
+  const container = $("shuttle-legend");
+  if (!container) return;
+  container.hidden = !state.layers.shuttles;
+  container.replaceChildren();
+  if (!state.layers.shuttles) return;
+  const counts = {};
+  for (const bus of model.buses) counts[bus.routeId] = (counts[bus.routeId] || 0) + 1;
+
+  let statusLine;
+  let statusClass = "shuttle-legend-sub";
+  if (model.status === "unconfigured") {
+    statusLine = "No approved shuttle feed is configured on the Pi gateway. Route letters A-E and T310 appear here when an approved live feed is enabled; no bus positions are shown or estimated.";
+  } else if (model.status === "ok" && !model.fetchedAt) {
+    statusLine = `Feed: ${model.source} - connected, waiting for bus positions. Live under ${model.liveAfter}s, ageing ${model.liveAfter}-${model.hideAfter}s, hidden after ${model.hideAfter}s.`;
+  } else if (model.status === "ok") {
+    statusLine = `Feed: ${model.source} - updated ${fmtClock(model.fetchedAt)} MYT. Live under ${model.liveAfter}s, ageing ${model.liveAfter}-${model.hideAfter}s, hidden after ${model.hideAfter}s.`;
+  } else if (model.fetchedAt) {
+    statusLine = `Feed unavailable (${model.source}) - showing last positions from ${fmtClock(model.fetchedAt)} MYT; they hide after ${model.hideAfter}s.`;
+    statusClass += " shuttle-legend-warn";
+  } else {
+    statusLine = `Shuttle feed unavailable (${model.source}) - no bus positions shown.`;
+    statusClass += " shuttle-legend-warn";
+  }
+
+  const tallies = [];
+  if (model.buses.length) tallies.push(`${model.buses.length} bus${model.buses.length === 1 ? "" : "es"} shown`);
+  if (model.hidden) tallies.push(`${model.hidden} hidden older than ${model.hideAfter}s`);
+  if (model.offMap) tallies.push(`${model.offMap} outside mapped view`);
+  if (model.invalid) tallies.push(`${model.invalid} ignored invalid`);
+  if (tallies.length) statusLine += ` ${tallies.join("; ")}.`;
+
+  const routeItems = SHUTTLE_ROUTE_ORDER.map((routeId) => {
+    const route = SHUTTLE_ROUTES[routeId];
+    const count = counts[routeId] || 0;
+    return el("span", { class: `shuttle-legend-route${count ? "" : " is-empty"}`, "data-route-id": routeId },
+      el("span", {
+        class: "shuttle-legend-badge",
+        "aria-hidden": "true",
+        style: `background-color: ${route.color};`,
+        text: routeId,
+      }),
+      el("span", {
+        text: `${route.name}${count ? ` - ${count} bus${count === 1 ? "" : "es"}` : " - no live bus"}`,
+      }),
+    );
+  });
+  container.append(
+    el("div", { class: "shuttle-legend-head" },
+      el("h3", { class: "shuttle-legend-title", text: "Campus shuttles by route letter" }),
+      el("p", { class: statusClass, text: statusLine }),
+    ),
+    el("div", { class: "shuttle-legend-routes" }, ...routeItems),
+    el("p", {
+      class: "shuttle-legend-note",
+      text: "Positions come from the configured feed (NimBus locator for USM routes A-E), are not verified by CampusSafe, and are separate from SOS and incident data. Route lines: USM Bus Tracker (bus.usmcs.net), not an official USM or Rapid Penang service.",
+    }),
+  );
+}
+
+function renderShuttles(model = shuttleModel()) {
+  renderShuttleLegend(model);
+  const routeGroup = state.map && state.map.shuttleRoutes;
+  const busGroup = state.map && state.map.shuttles;
+  if (routeGroup) routeGroup.replaceChildren();
+  if (busGroup) busGroup.replaceChildren();
+  if (!routeGroup || !busGroup) return;
+  if (!state.layers.shuttles || !state.mapData) return;
+
+  const activeRoutes = new Set(model.buses.map((bus) => bus.routeId));
+  if (state.shuttleRoutes && typeof state.shuttleRoutes.get === "function") {
+    for (const routeId of SHUTTLE_ROUTE_ORDER) {
+      if (!activeRoutes.has(routeId)) continue;
+      const path = state.shuttleRoutes.get(routeId);
+      const route = SHUTTLE_ROUTES[routeId];
+      if (!Array.isArray(path) || path.length < 2 || !route) continue;
+      routeGroup.append(svgEl("path", {
+        class: "shuttle-route",
+        d: mapPath(path),
+        stroke: route.color,
+        "data-route-id": routeId,
+      }, svgEl("title", {
+        text: `${route.name} - ${route.summary}. Route line is an approximate path, not a live bus position.`,
+      })));
+    }
+  }
+  if (!model.buses.length) return;
+
+  const totals = {};
+  for (const bus of model.buses) totals[bus.routeId] = (totals[bus.routeId] || 0) + 1;
+  const seen = {};
+  for (const { bus, x, y } of layoutShuttleBuses(model.buses)) {
+    const route = bus.route;
+    const number = (seen[bus.routeId] = (seen[bus.routeId] || 0) + 1);
+    const ageText = bus.phase === "live"
+      ? `live, position ${bus.ageSeconds}s old`
+      : `ageing, position ${bus.ageSeconds}s old`;
+    const headingText = bus.heading !== null ? `, heading ${Math.round(bus.heading)} degrees` : "";
+    const title = `${route.name} (${bus.routeId}) shuttle ${number} of ${totals[bus.routeId]}, ${ageText}${headingText}. Feed: ${model.source}. Not verified by CampusSafe; not part of SOS.`;
+    busGroup.append(svgEl("g", {
+      class: `shuttle-bus${bus.phase === "ageing" ? " is-ageing" : ""}`,
+      transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})`,
+      "data-route-id": bus.routeId,
+      "data-route-letter": bus.routeId,
+      "data-bus-status": bus.phase,
+    },
+      svgEl("circle", { class: "shuttle-bus-halo", r: 17, fill: route.color }),
+      svgEl("circle", { class: "shuttle-bus-disc", r: 12, fill: route.color }),
+      svgEl("text", {
+        class: `shuttle-bus-letter${bus.routeId.length > 1 ? " is-long" : ""}`,
+        y: bus.routeId.length > 1 ? 3 : 4.5,
+        "text-anchor": "middle",
+        text: bus.routeId,
+      }),
+      svgEl("title", { text: title }),
+    ));
+  }
+}
+
+async function loadShuttleRoutes() {
+  try {
+    const response = await fetch("/assets/usm-shuttle-routes.json");
+    if (!response.ok) throw new Error("shuttle routes unavailable");
+    const asset = await response.json();
+    const geometry = new Map();
+    for (const route of Array.isArray(asset && asset.routes) ? asset.routes : []) {
+      if (!route || !SHUTTLE_ROUTES[route.route_id] || !Array.isArray(route.path)) continue;
+      const path = route.path.filter((point) => Array.isArray(point)
+        && point.length >= 2 && Number.isFinite(point[0]) && Number.isFinite(point[1]));
+      if (path.length >= 2) geometry.set(route.route_id, path);
+    }
+    state.shuttleRoutes = geometry;
+  } catch {
+    state.shuttleRoutes = null;
+  }
+  renderMap();
+}
+
 function buildMap() {
   const map = $("campus-map");
   if (!map) return;
   map.setAttribute("viewBox", "0 0 900 465");
   map.replaceChildren();
-  state.map = { markers: svgEl("g", { class: "map-markers" }), buildings: new Map(), names: new Map() };
+  state.map = {
+    markers: svgEl("g", { class: "map-markers" }),
+    activity: svgEl("g", { class: "map-ble-activity", "aria-hidden": "true" }),
+    shuttleRoutes: svgEl("g", { class: "map-shuttle-routes", "aria-hidden": "true" }),
+    shuttles: svgEl("g", { class: "map-shuttles" }),
+    pins: svgEl("g", { class: "map-pins" }),
+    buildings: new Map(),
+    names: new Map(),
+  };
   const picker = $("map-building-select");
   picker.replaceChildren(el("option", { value: "", text: state.mapLoading ? "Loading names…" : "Find a named building" }));
   picker.disabled = !state.mapData?.buildingNames?.length;
@@ -974,7 +1643,10 @@ function buildMap() {
   const outline = state.mapData.polygons.map((rings) => rings.map((ring) => `${mapPath(ring)} Z`).join(" ")).join(" ");
   const clip = svgEl("clipPath", { id: "campus-boundary-clip" },
     svgEl("path", { d: outline, "clip-rule": "evenodd" }));
-  map.append(svgEl("defs", {}, clip),
+  const haloBlur = svgEl("filter", {
+    id: "ble-halo-blur", x: "-60%", y: "-60%", width: "220%", height: "220%",
+  }, svgEl("feGaussianBlur", { stdDeviation: "7" }));
+  map.append(svgEl("defs", {}, clip, haloBlur),
     svgEl("path", { class: "campus-ground", d: outline, "fill-rule": "evenodd" }));
   const details = svgEl("g", { "clip-path": "url(#campus-boundary-clip)" });
   for (const points of state.mapData.water) details.append(svgEl("path", { class: "campus-water", d: `${mapPath(points)} Z` }));
@@ -1016,9 +1688,13 @@ function buildMap() {
     }
   }
   map.append(details,
+    state.map.activity,
+    state.map.shuttleRoutes,
     svgEl("path", { class: "campus-outline", d: outline, "fill-rule": "evenodd" }),
     labels,
     svgEl("text", { class: "map-compass", x: 857, y: 35, "text-anchor": "middle", text: "N ↑" }),
+    state.map.shuttles,
+    state.map.pins,
     state.map.markers);
 }
 
@@ -1073,6 +1749,11 @@ function renderMap() {
     if (!groups.has(key)) groups.set(key, { point: placement.point, incidents: [] });
     groups.get(key).incidents.push(incident);
   }
+  const bleEntries = bleActivityModel();
+  const shuttleEntries = shuttleModel();
+  renderMapPins();
+  renderBleActivity(bleEntries);
+  renderShuttles(shuttleEntries);
   state.map.markers.replaceChildren();
   for (const { point, incidents: atPoint } of groups.values()) {
     const [x, y] = mapPosition(point);
@@ -1097,12 +1778,47 @@ function renderMap() {
   }
   $("campus-map").classList.toggle("hide-incidents", !state.layers.incidents);
   list.hidden = !state.layers.incidents || !unplaced.length;
+  const pins = snapshotPins().filter((pin) => pin
+    && Number.isFinite(pin.latitude) && Number.isFinite(pin.longitude)
+    && state.mapData && onCampus(pin.latitude, pin.longitude));
+  const pinsText = pins.length
+    ? `${pins.length} operator-placed device pin${pins.length === 1 ? "" : "s"} saved on the Pi 5 (not surveyed boundaries or GPS-verified): `
+      + pins.map((pin) => `${pinDeviceLabel(pin.node_id)} at ${pin.latitude.toFixed(6)}, ${pin.longitude.toFixed(6)}`).join("; ")
+      + ". "
+    : "No operator-placed device pins saved on the Pi 5. ";
+  const callPostPinAlert = activeCallPostIncident()
+    && pins.some((pin) => pin.node_id === "post_01");
+  const bleText = bleEntries.map((entry) => entry.reading
+    ? `${entry.zone.label} ${entry.count} observed BLE radio${entry.count === 1 ? "" : "s"} in the latest healthy window`
+    : `${entry.zone.label} no current healthy BLE reading`).join("; ");
+  const shuttleCounts = {};
+  for (const bus of shuttleEntries.buses) shuttleCounts[bus.routeId] = (shuttleCounts[bus.routeId] || 0) + 1;
+  const shuttleSummary = Object.entries(shuttleCounts).map(([routeId, count]) => `${routeId} ${count}`).join(", ");
+  let shuttleDesc;
+  if (!state.layers.shuttles) {
+    shuttleDesc = "Shuttle layer hidden. ";
+  } else if (shuttleEntries.status === "unconfigured") {
+    shuttleDesc = "Shuttle layer: no approved feed configured; no bus positions shown. ";
+  } else if (shuttleEntries.status === "ok") {
+    shuttleDesc = `Shuttle layer: ${shuttleEntries.buses.length} bus${shuttleEntries.buses.length === 1 ? "" : "es"} shown by route letter${shuttleSummary ? ` (${shuttleSummary})` : ""} from ${shuttleEntries.source}; ${shuttleEntries.hidden} hidden older than ${shuttleEntries.hideAfter} seconds${shuttleEntries.offMap ? `, ${shuttleEntries.offMap} outside mapped view` : ""}. Not part of SOS. `;
+  } else if (shuttleEntries.fetchedAt) {
+    shuttleDesc = `Shuttle feed unavailable; showing last positions from ${fmtClock(shuttleEntries.fetchedAt)} MYT. Not part of SOS. `;
+  } else {
+    shuttleDesc = "Shuttle feed unavailable; no bus positions shown. Not part of SOS. ";
+  }
   $("map-desc").textContent = `${state.mapData ? "USM Main Campus, Penang; OpenStreetMap campus boundary." : state.mapLoading ? "Loading campus map." : "Campus map unavailable."} `
     + `${incidents.length} active drill incidents: ${incidents.length - unplaced.length} with in-campus GPS positions, ${unplaced.length} without map positions. `
     + [...groups.values()].map(({ point, incidents: atPoint }) => `${atPoint.map(incidentTitle).join(", ")} at ${point[1].toFixed(5)}, ${point[0].toFixed(5)}.`).join(" ")
     + " "
+    + (state.layers.bleActivity
+      ? `BLE activity at device pins (latest healthy 60-second count; observed radios, not people or geographic coverage): ${bleText}. `
+      : "BLE activity layer hidden. ")
+    + pinsText
+    + (callPostPinAlert ? "Call post incident active: Zone C call post pin shown red. " : "")
     + (state.layers.incidents ? "" : "Incident layer hidden. ")
+    + shuttleDesc
     + "DRILL — not monitored for emergencies.";
+  updatePinPanel();
 }
 
 async function loadCampusMap() {
@@ -1224,6 +1940,123 @@ function renderZones() {
 function findZoneData(zoneId) {
   if (!state.snapshot || !state.snapshot.zones) return null;
   return state.snapshot.zones[zoneId] || null;
+}
+
+/* ---------- 10-minute BLE average chart ---------- */
+
+const AVERAGE_WINDOW_MS = 10 * 60 * 1000;
+
+function zoneBleAverage(data, generatedAt) {
+  const history = Array.isArray(data && data.history) ? data.history : [];
+  const rows = [];
+  for (const item of history) {
+    const date = item ? parseIso(item.window_start) : null;
+    if (!date) continue;
+    const bleCount = item.ble_count;
+    rows.push({
+      t: date.getTime(),
+      bleCount,
+      healthy: item.ble_healthy === true && typeof bleCount === "number" && Number.isFinite(bleCount) && bleCount >= 0,
+    });
+  }
+  if (!rows.length) return null;
+  rows.sort((a, b) => a.t - b.t);
+  const snapshotAt = parseIso(generatedAt);
+  const end = snapshotAt ? snapshotAt.getTime() : rows[rows.length - 1].t;
+  const start = end - AVERAGE_WINDOW_MS;
+  const healthy = rows.filter((row) => row.healthy && row.t > start && row.t <= end);
+  if (!healthy.length) return null;
+  const total = healthy.reduce((sum, row) => sum + row.bleCount, 0);
+  return { average: total / healthy.length, windows: healthy.length };
+}
+
+function renderZoneAverageChart() {
+  const container = $("zone-avg-chart");
+  if (!container) return;
+  container.replaceChildren();
+  const snapshot = state.snapshot;
+  if (!snapshot) {
+    container.append(el("p", { class: "zone-avg-empty", text: "Waiting for zone readings." }));
+    return;
+  }
+  const stats = ZONE_ORDER.map((zoneId) => {
+    const data = (snapshot.zones && snapshot.zones[zoneId]) || null;
+    return { zone: ZONES[zoneId], stat: zoneBleAverage(data, snapshot.generated_at) };
+  });
+  const present = stats.filter((entry) => entry.stat !== null);
+  if (!present.length) {
+    container.append(el("p", { class: "zone-avg-empty", text: "No healthy BLE windows in the last 10 minutes." }));
+    return;
+  }
+
+  const width = Math.max(240, Math.round(container.clientWidth || 360));
+  const height = 150;
+  const margin = { left: 34, right: 8, top: 22, bottom: 38 };
+  const innerW = width - margin.left - margin.right;
+  const innerH = height - margin.top - margin.bottom;
+  const maxAverage = Math.max(...present.map((entry) => entry.stat.average));
+  const step = maxAverage <= 10 ? 2 : maxAverage <= 25 ? 5 : maxAverage <= 60 ? 10 : maxAverage <= 150 ? 25 : 50;
+  const yMax = Math.max(step, Math.ceil(maxAverage / step) * step);
+  const y = (value) => margin.top + innerH - (Math.max(0, Math.min(value, yMax)) / yMax) * innerH;
+  const slot = innerW / stats.length;
+  const barWidth = Math.min(44, Math.max(16, slot * 0.42));
+  const summary = stats.map((entry) => entry.stat
+    ? `${entry.zone.label} ${trimNumber(entry.stat.average, 1)} across ${entry.stat.windows} healthy window${entry.stat.windows === 1 ? "" : "s"}`
+    : `${entry.zone.label} no healthy windows`).join("; ");
+  const svg = svgEl("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    width: "100%",
+    role: "img",
+    "aria-label": `10-minute average BLE count by zone: ${summary}.`,
+  });
+
+  for (let tick = 0; tick <= yMax; tick += step) {
+    const ty = y(tick);
+    svg.append(
+      svgEl("line", { class: "avg-grid", x1: margin.left, x2: width - margin.right, y1: ty, y2: ty }),
+      svgEl("text", { class: "avg-tick", x: margin.left - 7, y: ty + 3.5, "text-anchor": "end", text: String(tick) }),
+    );
+  }
+  svg.append(svgEl("line", { class: "avg-base", x1: margin.left, x2: width - margin.right, y1: y(0), y2: y(0) }));
+
+  stats.forEach((entry, index) => {
+    const cx = margin.left + slot * (index + 0.5);
+    if (entry.stat) {
+      const top = y(entry.stat.average);
+      const barHeight = Math.max(2, y(0) - top);
+      const rect = svgEl("rect", {
+        class: "avg-bar",
+        x: (cx - barWidth / 2).toFixed(1),
+        y: top.toFixed(1),
+        width: barWidth.toFixed(1),
+        height: barHeight.toFixed(1),
+        rx: 2,
+      });
+      rect.append(svgEl("title", {
+        text: `${entry.zone.label} · ${trimNumber(entry.stat.average, 1)} average BLE count · ${entry.stat.windows} healthy 60-second window${entry.stat.windows === 1 ? "" : "s"}`,
+      }));
+      svg.append(rect);
+      svg.append(
+        svgEl("text", {
+          class: "avg-value", x: cx, y: Math.max(margin.top - 6, top - 6),
+          "text-anchor": "middle", text: trimNumber(entry.stat.average, 1),
+        }),
+        svgEl("text", {
+          class: "avg-windows", x: cx, y: height - 7, "text-anchor": "middle",
+          text: `${entry.stat.windows} window${entry.stat.windows === 1 ? "" : "s"}`,
+        }),
+      );
+    } else {
+      svg.append(svgEl("text", {
+        class: "avg-value is-missing", x: cx, y: y(0) - 7, "text-anchor": "middle", text: "—",
+      }));
+    }
+    svg.append(svgEl("text", {
+      class: "avg-zone", x: cx, y: height - 20, "text-anchor": "middle", text: entry.zone.label,
+    }));
+  });
+
+  container.append(svg);
 }
 
 /* ---------- Trend chart ---------- */
@@ -1602,6 +2435,7 @@ function renderSync() {
 function renderAll() {
   renderNodes();
   renderZones();
+  renderZoneAverageChart();
   renderMap();
   renderTrend();
   renderIncidents();
@@ -1636,14 +2470,52 @@ function bindEvents() {
   $("refresh-btn").addEventListener("click", manualRefresh);
   $("sound-toggle").addEventListener("click", toggleChime);
   bindLayerToggle("layer-incidents", "incidents");
+  bindLayerToggle("layer-ble-activity", "bleActivity");
+  bindLayerToggle("layer-shuttles", "shuttles");
   $("map-zoom-in").addEventListener("click", () => setMapZoom(state.mapZoom + 0.5));
   $("map-zoom-out").addEventListener("click", () => setMapZoom(state.mapZoom - 0.5));
   $("map-building-select").addEventListener("change", (event) => {
     if (event.target.value !== "") selectMapBuilding(Number(event.target.value), true);
   });
+  $("pin-mode-toggle").addEventListener("click", () => setPinMode(!state.pinMode));
+  $("pin-device-select").addEventListener("change", (event) => {
+    if (!PIN_DEVICES[event.target.value]) return;
+    state.pinDevice = event.target.value;
+    state.pinPreview = null;
+    state.pinMessage = "";
+    renderMap();
+  });
+  $("pin-save").addEventListener("click", savePinPreview);
+  $("pin-remove").addEventListener("click", removeSavedPin);
+  $("pin-cancel").addEventListener("click", () => {
+    state.pinPreview = null;
+    state.pinMessage = "";
+    renderMap();
+  });
   $("campus-map").addEventListener("click", (event) => {
+    if (state.pinMode) {
+      const map = event.currentTarget;
+      const rect = map.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      setPinPreviewAt(
+        (event.clientX - rect.left) * 900 / rect.width,
+        (event.clientY - rect.top) * 465 / rect.height,
+      );
+      return;
+    }
     const building = event.target.closest(".campus-building");
     if (building) selectMapBuilding(Number(building.getAttribute("data-building-index")));
+  });
+  $("map-wrap").addEventListener("keydown", (event) => {
+    if (!state.pinMode) return;
+    const step = event.shiftKey ? 1 : 4;
+    const delta = {
+      ArrowLeft: [-step, 0], ArrowRight: [step, 0],
+      ArrowUp: [0, -step], ArrowDown: [0, step],
+    }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    movePinPreviewBy(delta[0], delta[1]);
   });
 
   document.querySelectorAll(".zone-tab").forEach((tab) => {
@@ -1689,12 +2561,34 @@ function bindEvents() {
   }
 }
 
+/* ---------- Cache migration ---------- */
+
+async function cleanupLegacyDashboardCache() {
+  if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistrations) {
+    try {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        registrations
+          .filter((registration) => new URL(registration.scope).pathname === "/")
+          .map((registration) => registration.unregister()),
+      );
+    } catch {
+      /* Dashboard still works if legacy cleanup is unavailable. */
+    }
+  }
+  if ("caches" in window) {
+    try { await caches.delete("campussafe-shell-v1"); } catch { /* ignore */ }
+  }
+}
+
 /* ---------- Boot ---------- */
 
 async function boot() {
   bindEvents();
+  cleanupLegacyDashboardCache();
   if (!state.map) buildMap();
   loadCampusMap();
+  loadShuttleRoutes();
   syncChimeButton();
   renderMap();
 

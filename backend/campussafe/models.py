@@ -78,3 +78,8 @@ class PhoneSOS(StrictModel):
 class Baseline(StrictModel):
     wifi: float | None = Field(default=None, gt=0)
     ble: float | None = Field(default=None, gt=0)
+
+
+class DevicePin(StrictModel):
+    latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)

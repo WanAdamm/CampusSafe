@@ -12,6 +12,12 @@ from uuid import uuid4
 
 NODE_ZONES = {"anchor_1": "zone_a", "anchor_2": "zone_b", "post_01": "zone_c"}
 ZONE_IDS = ("zone_a", "zone_b", "zone_c")
+DEVICE_PIN_KIND = "device_pin"
+DEFAULT_DEVICE_PINS = (
+    ("anchor_1", "zone_a", 5.3558745083700705, 100.30038758455308),
+    ("anchor_2", "zone_b", 5.356242237591961, 100.30057927038594),
+    ("post_01", "zone_c", 5.355911641848173, 100.30033700012709),
+)
 MYT = timezone(timedelta(hours=8))  # Malaysia has no daylight-saving transitions.
 
 
@@ -27,6 +33,10 @@ class Store:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=WAL")
+        # Sorting snapshots must not spill to temp files: the gateway service runs
+        # with ProtectSystem=strict and a read-only /tmp, so a temp spill surfaces
+        # as sqlite3.OperationalError: disk I/O error.
+        self.db.execute("PRAGMA temp_store=MEMORY")
         self.lock = threading.RLock()
         with self.db:
             self.db.executescript(
@@ -50,6 +60,37 @@ class Store:
                 );
                 """
             )
+            self._seed_device_pins()
+
+    def _seed_device_pins(self):
+        seeded = self.db.execute(
+            "SELECT 1 FROM records WHERE kind='meta' AND key='device_pin_seed_v1'"
+        ).fetchone()
+        if seeded:
+            return
+        now = utc_now()
+        for node_id, zone_id, latitude, longitude in DEFAULT_DEVICE_PINS:
+            exists = self.db.execute(
+                "SELECT 1 FROM records WHERE kind=? AND key=?", (DEVICE_PIN_KIND, node_id)
+            ).fetchone()
+            if exists:
+                continue
+            data = {
+                "node_id": node_id, "zone_id": zone_id,
+                "latitude": latitude, "longitude": longitude,
+                "updated_at": now, "updated_by": "initial seed",
+            }
+            raw = json.dumps(data, separators=(",", ":"), sort_keys=True)
+            # Seed directly into local records; these defaults are not pending cloud edits.
+            self.db.execute(
+                "INSERT INTO records (kind, key, data, updated_at) VALUES (?, ?, ?, ?)",
+                (DEVICE_PIN_KIND, node_id, raw, now),
+            )
+        self.db.execute(
+            "INSERT OR REPLACE INTO records (kind, key, data, updated_at) "
+            "VALUES ('meta', 'device_pin_seed_v1', '{}', ?)",
+            (utc_now(),),
+        )
 
     def close(self):
         self.db.close()
@@ -90,6 +131,14 @@ class Store:
                 "SELECT data FROM records WHERE kind=? ORDER BY updated_at DESC", (kind,)
             ).fetchall()
         return [json.loads(row[0]) for row in rows]
+
+    def delete(self, kind: str, key: str) -> bool:
+        with self.lock, self.db:
+            removed = self.db.execute(
+                "DELETE FROM records WHERE kind=? AND key=?", (kind, key)
+            ).rowcount
+            self.db.execute("DELETE FROM outbox WHERE kind=? AND key=?", (kind, key))
+        return removed > 0
 
     def pending(self, limit: int = 50) -> list[tuple[str, str, str, str]]:
         with self.lock:
@@ -216,6 +265,19 @@ class Store:
                 )
                 nodes.append({**node, "zone_id": zone, "fresh": fresh})
 
+        pins_by_id = {
+            pin["node_id"]: pin for pin in self.list(DEVICE_PIN_KIND) if pin.get("node_id")
+        }
+        pins = [
+            {
+                "node_id": pin["node_id"], "zone_id": pin["zone_id"],
+                "latitude": pin["latitude"], "longitude": pin["longitude"],
+                "updated_at": pin.get("updated_at"),
+            }
+            for node_id in NODE_ZONES
+            if (pin := pins_by_id.get(node_id))
+        ]
+
         incidents = [i for i in self.list("incident") if i["state"] != "resolved"]
         incidents.sort(key=lambda i: i.get("created_at", ""), reverse=True)
         pending = self.pending_count()
@@ -225,6 +287,7 @@ class Store:
             "incidents": incidents,
             "zones": zones,
             "nodes": nodes,
+            "pins": pins,
             "cloud_sync_delayed": pending > 0,
             "cloud_sync_pending": pending,
         }

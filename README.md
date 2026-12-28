@@ -6,6 +6,7 @@
 
 - **Drill SOS from a phone or fixed call post** — a short-lived drill code lets a phone tester submit a drill over HTTPS; an ESP32-S3 call post sends button/press events over authenticated MQTT. PIR motion is supporting context and never blocks a button press.
 - **Live operator dashboard** — Supabase-authenticated operators see node health, zone activity readings, a locally bundled USM Main Campus map, and an incident queue that steps through acknowledge → dispatch → resolve.
+- **Optional shuttle overlay** - a separate map layer labels approved-feed shuttle positions with their route letter (`A`-`E`, `T310`) and hides stale positions; it is off unless an approved NimBus MQTT or JSON feed is configured and never feeds SOS/incident logic.
 - **Infrastructure-only activity index** — Pi 5 (Zone A), Pi 4 (Zone B), and ESP32-S3 (Zone C) anchors count distinct BLE observations per 60-second window and publish **aggregate counts only**. Scanned identifiers and temporary salted digests never leave the anchor's memory.
 - **Resilient local gateway** — FastAPI on the Pi 5 validates and deduplicates messages, stores incidents and telemetry in SQLite, streams updates over WebSocket, and syncs permitted records to Supabase when internet is available.
 - **Offline-friendly web app** — the operator dashboard (`/`) and phone drill PWA (`/sos`) are served by the same FastAPI process with self-hosted fonts, icons, scripts, and map data, so no CDN is required on the tailnet.
@@ -97,5 +98,6 @@ The latest results and deployment checks are recorded in [`docs/TESTING.md`](doc
 - The activity index is experimental and depends on BLE advertising, randomization, scan conditions, and radio coverage. It is not a count of people.
 - Zone A–C boundaries and the call-post position have not been surveyed, so zone activity is not overlaid as a geographic heatmap.
 - Phone GPS is tester-reported and not independently verified; reports without in-campus GPS or a chosen zone are shown as location unknown.
+- Live shuttle tracking requires an approved feed: the NimBus locator MQTT stream configured via `CAMPUSSAFE_SHUTTLE_NIMBUS_*`, or a JSON feed via `CAMPUSSAFE_SHUTTLE_FEED_URL`. Without one the Shuttles legend states that no feed is configured and shows no buses. Route geometry is attributed to USM Bus Tracker (`bus.usmcs.net`) and is not an official USM or Rapid Penang service. Feed positions are not verified by CampusSafe and are separate from SOS/incident data.
 - Cloud sync and Zone C telemetry through the external relay require internet access. Supabase stores aggregate records, not scanned identifiers.
 - This prototype is for supervised drills only. Delete drill records from local SQLite and Supabase after evaluation and retain only anonymized findings.

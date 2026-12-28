@@ -1,7 +1,7 @@
 /* CampusSafe drill phone PWA service worker.
-   Caches only the offline shell for /sos and static assets. Never caches /api/* or /ws/*. */
+   Caches only the offline shell for /sos. Dashboard pages and assets always use the network. */
 
-const CACHE = "campussafe-shell-v1";
+const CACHE = "campussafe-shell-v2";
 const SHELL = [
   "/sos",
   "/manifest.webmanifest",
@@ -55,7 +55,7 @@ self.addEventListener("fetch", (event) => {
         const cache = await caches.open(CACHE);
         try {
           const fresh = await fetch(request);
-          if (fresh && fresh.ok) cache.put("/sos", fresh.clone());
+          if (fresh && fresh.ok) await cache.put("/sos", fresh.clone()).catch(() => {});
           return fresh;
         } catch {
           const cached = await cache.match("/sos");
@@ -71,27 +71,24 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.pathname.startsWith("/assets/") || url.pathname === "/manifest.webmanifest") {
-    const network = caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(request, { ignoreSearch: true });
-      let update = null;
-      try {
-        const fresh = await fetch(request);
-        if (fresh && fresh.ok) {
-          await cache.put(request, fresh.clone()).catch(() => {});
-        }
-        update = fresh;
-      } catch {
-        update = null;
-      }
-      return { cached, update, failed: update === null };
-    });
-    event.waitUntil(network.then(() => {}).catch(() => {}));
     event.respondWith(
       (async () => {
-        const { cached, update, failed } = await network;
-        if (cached) return cached;
-        if (!failed && update) return update;
-        return new Response("", { status: 504, statusText: "Offline" });
+        // A legacy root-scoped worker may still control the operator dashboard during
+        // migration; only the phone drill page may use the offline shell cache.
+        const client = event.clientId ? await self.clients.get(event.clientId) : null;
+        if (!client || new URL(client.url).pathname !== "/sos") {
+          return fetch(request);
+        }
+        const cache = await caches.open(CACHE);
+        try {
+          const fresh = await fetch(request);
+          if (fresh && fresh.ok) await cache.put(request, fresh.clone()).catch(() => {});
+          return fresh;
+        } catch {
+          const cached = await cache.match(request, { ignoreSearch: true });
+          if (cached) return cached;
+          return new Response("", { status: 504, statusText: "Offline" });
+        }
       })(),
     );
   }

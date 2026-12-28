@@ -9,7 +9,10 @@ import argparse
 import ipaddress
 import secrets
 
-from deploy_pi import BACKEND, Stage, ensure_broker_user, mosquitto_user_exists, run
+from deploy_pi import (
+    BACKEND, Stage, ensure_broker_user, install_tailscale_broker_dropin,
+    mosquitto_user_exists, run,
+)
 from pi_probe import connect
 
 PI5_TLS = "/etc/mosquitto/campussafe-tls"
@@ -98,25 +101,18 @@ def create_tls(pi5, stage: Stage, pi5_ip: str):
         f"openssl verify -CAfile {PI5_TLS}/ca.crt {PI5_TLS}/server.crt"
         "'", sudo=True)
     listener = stage.add_text("remote.conf", "\n".join((
-        "# Tailnet interface only. Never expose unauthenticated or cleartext MQTT.",
+        "# Tailnet address only. Never expose unauthenticated or cleartext MQTT.",
         "# Reuses password_file, acl_file and allow_anonymous=false from campussafe.conf.",
-        "listener 8883",
-        "bind_interface tailscale0",
+        "# Bind the IPv4 tailnet address explicitly: bind_interface can select the",
+        "# interface's IPv6 link-local address and leave the IPv4 tailnet refused.",
+        f"listener 8883 {pi5_ip}",
         f"certfile {PI5_TLS}/server.crt",
         f"keyfile {PI5_TLS}/server.key",
         "tls_version tlsv1.2",
         "",
     )), mode=0o644)
     run(pi5, f"install -o root -g root -m 644 {listener} {PI5_LISTENER}", sudo=True)
-    dropin = stage.add_text("mosquitto-tailscale.conf", "\n".join((
-        "[Unit]",
-        "Wants=tailscaled.service",
-        "After=tailscaled.service",
-        "",
-    )), mode=0o644)
-    run(pi5, "install -d -o root -g root -m 755 "
-        "/etc/systemd/system/mosquitto.service.d", sudo=True)
-    run(pi5, f"install -o root -g root -m 644 {dropin} {PI5_DROPIN}", sudo=True)
+    install_tailscale_broker_dropin(pi5, stage, pi5_ip)
     run(pi5, "systemctl daemon-reload", sudo=True)
 
 

@@ -23,6 +23,20 @@ class Settings:
     drill_code: str = ""
     drill_code_expires: datetime | None = None
     enable_mqtt: bool = True
+    shuttle_feed_url: str = ""
+    shuttle_feed_token: str = ""
+    shuttle_feed_source: str = "Approved shuttle feed"
+    shuttle_poll_seconds: int = 20
+    shuttle_nimbus_broker_url: str = ""
+    shuttle_nimbus_topic: str = ""
+    shuttle_nimbus_username: str = ""
+    shuttle_nimbus_password: str = ""
+
+    @property
+    def shuttle_configured(self) -> bool:
+        return bool(self.shuttle_nimbus_broker_url and self.shuttle_nimbus_topic) or bool(
+            self.shuttle_feed_url
+        )
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -53,6 +67,14 @@ class Settings:
             ),
             drill_code=os.getenv("CAMPUSSAFE_DRILL_CODE", ""),
             drill_code_expires=parsed,
+            shuttle_feed_url=os.getenv("CAMPUSSAFE_SHUTTLE_FEED_URL", ""),
+            shuttle_feed_token=os.getenv("CAMPUSSAFE_SHUTTLE_FEED_TOKEN", ""),
+            shuttle_feed_source=os.getenv("CAMPUSSAFE_SHUTTLE_FEED_SOURCE", "Approved shuttle feed"),
+            shuttle_poll_seconds=int(os.getenv("CAMPUSSAFE_SHUTTLE_POLL_SECONDS", "20")),
+            shuttle_nimbus_broker_url=os.getenv("CAMPUSSAFE_SHUTTLE_NIMBUS_BROKER_URL", ""),
+            shuttle_nimbus_topic=os.getenv("CAMPUSSAFE_SHUTTLE_NIMBUS_TOPIC", ""),
+            shuttle_nimbus_username=os.getenv("CAMPUSSAFE_SHUTTLE_NIMBUS_USERNAME", ""),
+            shuttle_nimbus_password=os.getenv("CAMPUSSAFE_SHUTTLE_NIMBUS_PASSWORD", ""),
         )
 
     def accepts_drill_code(self, code: str) -> bool:

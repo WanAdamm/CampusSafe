@@ -717,10 +717,23 @@ function setupInstallPrompt() {
 
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+  window.addEventListener("load", async () => {
+    try {
+      if (navigator.serviceWorker.getRegistrations) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(
+          registrations
+            .filter((registration) => new URL(registration.scope).pathname === "/")
+            .map((registration) => registration.unregister()),
+        );
+      }
+      await navigator.serviceWorker.register("/sw.js", {
+        scope: "/sos",
+        updateViaCache: "none",
+      });
+    } catch {
       /* The page works online even if the offline shell cannot be registered. */
-    });
+    }
   });
 }
 

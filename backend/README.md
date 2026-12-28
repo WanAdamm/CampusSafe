@@ -53,7 +53,30 @@ Use its tailnet HTTPS name for phone/browser tests. Do **not** use Tailscale Fun
 
 Both pages display **“DRILL — not monitored for emergencies.”** on every SOS surface. Every API call remains protected exactly as before; `/api/config` only lets the browser reach Supabase Auth and lets the login page explain what is not configured yet. The service worker caches the offline app shell only — never `/api/*` or `/ws/*` — and the phone page does not queue drills in the background. A successful phone response confirms **Pi 5 receipt**, not emergency response. The `GET /api/dashboard` snapshot keeps its existing fields and adds `generated_at`, `cloud_sync_pending`, per-zone `baseline`, recent `history` windows with computed `activity_index`, and always three expected nodes with `zone_id` and offline placeholders. Stored times stay in UTC and both web surfaces display them in Asia/Kuala_Lumpur (MYT).
 
+The dashboard map also has a separate **Shuttle** layer with prominent route-letter markers (`A`–`E` and `T310`), route colours, and a status legend. It is disabled unless `CAMPUSSAFE_SHUTTLE_FEED_URL` is configured for an approved feed; see [Shuttle overlay](#shuttlebus-overlay-optional) below.
+
 The dashboard map bundles USM **Main Campus, Penang** geography in [`campussafe/web/assets/usm-main-campus.json`](campussafe/web/assets/usm-main-campus.json), so no remote map service or CDN is needed. Boundary: [OpenStreetMap relation 11203707](https://www.openstreetmap.org/relation/11203707), retrieved via Nominatim on 2026-12-25; building names, building/road/pitch/water geometry: [OpenStreetMap API bounding-box extract](https://api.openstreetmap.org/api/0.6/map?bbox=100.2885,5.3519,100.3111,5.3629), retrieved on the same date. Map data © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright), credited on screen. Named landmarks appear on the map; the building finder lists all 219 named campus footprints in the bundled extract, and selecting one zooms to it. Unnamed footprints stay unnamed. The operator map is not an emergency navigation map. In-campus GPS reports are plotted from the phone's reported location (not independently verified); multiple reports at an identical coordinate share a numbered marker. Manual-zone, fixed-post, unknown and out-of-bounds reports are listed at the map edge and in the incident queue without a fabricated coordinate. Zones A–C and their nodes have no surveyed positions, so activity stays in the zone readings rather than being overlaid on the geographic map. Live markers and the list update from the existing dashboard WebSocket snapshots, without an API contract change.
+
+## Shuttle/bus overlay (optional)
+
+The operator map draws shuttle/bus positions on a separate, toggleable **Shuttles** layer. Each bus marker shows its route letter prominently (`A`–`E` or `T310`) with the route's colour; multiple buses on the same route are offset so their letters stay readable. Route lines come from [`campussafe/web/assets/usm-shuttle-routes.json`](campussafe/web/assets/usm-shuttle-routes.json), captured from USM Bus Tracker (`bus.usmcs.net`), which credits NimBus and Rapid Penang open data; the route line and legend state that this is not an official USM or Rapid Penang service.
+
+No shuttle feed is enabled by default. With approval to use the NimBus locator stream for USM routes A-E, set these values in `/etc/campussafe/gateway.env` (or local `backend/.env`). Credentials belong only on the Pi gateway and are never committed, returned to the browser, or logged:
+
+- `CAMPUSSAFE_SHUTTLE_NIMBUS_BROKER_URL` - approved MQTT endpoint, for example `wss://broker.example.org:443`.
+- `CAMPUSSAFE_SHUTTLE_NIMBUS_TOPIC` - locator topic filter, for example `nimbus/locator/<locator-id>/#`.
+- `CAMPUSSAFE_SHUTTLE_NIMBUS_USERNAME` and `CAMPUSSAFE_SHUTTLE_NIMBUS_PASSWORD` - approved read-only broker credentials (leave the password empty if the approved broker does not require one).
+- `CAMPUSSAFE_SHUTTLE_FEED_SOURCE` - display label shown in the legend (for example `NimBus locator (USM routes A-E)`).
+
+The NimBus adapter subscribes to `nimbus/locator/<locator-id>/<bus-id>`, reads `msg.pos.x` (longitude), `msg.pos.y` (latitude), optional `msg.pos.c` (heading), `msg.t` (Unix seconds), and `msg.r`. Locator route ids `119730`-`119734` map to routes `A`-`E`; placeholder bus ids starting with `4`, unknown routes, invalid coordinates, stale retained messages older than 5 minutes, and malformed payloads are ignored. Connection loss marks the layer **unavailable** while retaining recent positions so the browser can age them out.
+
+An approved JSON feed URL can be used instead: set `CAMPUSSAFE_SHUTTLE_FEED_URL`, optional `CAMPUSSAFE_SHUTTLE_FEED_TOKEN`, and `CAMPUSSAFE_SHUTTLE_POLL_SECONDS` (default 20, clamped to 10-300). The gateway fetches it server-side. The JSON shape is (timestamps may be ISO strings, seconds, or milliseconds since the epoch):
+
+```json
+{"fetchedAt":1798431425000,"buses":[{"id":"bus-1","routeId":"A","lat":5.357,"lng":100.303,"heading":90,"fixAt":1798431400000}]}
+```
+
+Rapid Penang-style `fixes`/`busId` payloads are also accepted. With either feed, entries with invalid coordinates, unknown routes, or malformed timestamps are dropped. The browser treats positions under 60 seconds old as live, 60-300 seconds as ageing (dimmed with a dashed ring), and hides anything older than 5 minutes. `unconfigured` and `unavailable` states never fabricate positions or ETAs. Shuttle state is in-memory only, is not stored in SQLite or synced to Supabase, and is never mixed into SOS or incident data.
 
 ## Pi 5 anchor readings
 

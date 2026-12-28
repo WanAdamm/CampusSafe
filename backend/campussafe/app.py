@@ -5,6 +5,7 @@ import logging
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 import httpx
@@ -15,12 +16,39 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from .config import Settings
-from .models import Baseline, Health, Metric, PhoneSOS, PostSOS
-from .storage import NODE_ZONES, Store, utc_now
+from .models import Baseline, DevicePin, Health, Metric, PhoneSOS, PostSOS
+from .shuttle import NimBusFeed, ShuttleFeed
+from .storage import DEVICE_PIN_KIND, NODE_ZONES, Store, utc_now
 
 log = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent / "web"
+CAMPUS_MAP_PATH = WEB_DIR / "assets" / "usm-main-campus.json"
 NO_STORE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+
+
+def _in_ring(lon: float, lat: float, ring: list) -> bool:
+    inside = False
+    j = len(ring) - 1
+    for i, (ax, ay) in enumerate(ring):
+        bx, by = ring[j]
+        if (ay > lat) != (by > lat) and lon < (bx - ax) * (lat - ay) / (by - ay) + ax:
+            inside = not inside
+        j = i
+    return inside
+
+
+@lru_cache(maxsize=1)
+def _campus_polygons() -> tuple:
+    data = json.loads(CAMPUS_MAP_PATH.read_text(encoding="utf-8"))
+    return tuple(data["polygons"])
+
+
+def campus_contains(latitude: float, longitude: float) -> bool:
+    return any(
+        rings and _in_ring(longitude, latitude, rings[0])
+        and not any(_in_ring(longitude, latitude, hole) for hole in rings[1:])
+        for rings in _campus_polygons()
+    )
 
 
 class OperatorAuth:
@@ -78,6 +106,32 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
         app.state.loop = asyncio.get_running_loop()
         app.state.mqtt = None
         sync_task = asyncio.create_task(sync_outbox(app, settings))
+        shuttle_task = None
+        if settings.shuttle_nimbus_broker_url and settings.shuttle_nimbus_topic:
+            feed = NimBusFeed(
+                broker_url=settings.shuttle_nimbus_broker_url,
+                topic=settings.shuttle_nimbus_topic,
+                username=settings.shuttle_nimbus_username,
+                password=settings.shuttle_nimbus_password,
+                source=settings.shuttle_feed_source,
+                on_change=lambda: announce(app),
+            )
+            app.state.shuttles = feed
+            feed.start()
+        else:
+            app.state.shuttles = ShuttleFeed(
+                url=settings.shuttle_feed_url,
+                token=settings.shuttle_feed_token,
+                source=settings.shuttle_feed_source,
+                poll_seconds=settings.shuttle_poll_seconds,
+            )
+            if app.state.shuttles.configured:
+                async def shuttle_loop():
+                    while True:
+                        if await app.state.shuttles.poll(app.state.http):
+                            announce(app)
+                        await asyncio.sleep(app.state.shuttles.poll_seconds)
+                shuttle_task = asyncio.create_task(shuttle_loop())
         if settings.enable_mqtt:
             client = mqtt.Client(
                 mqtt.CallbackAPIVersion.VERSION2,
@@ -120,6 +174,14 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
                 await sync_task
             except asyncio.CancelledError:
                 pass
+            if isinstance(app.state.shuttles, NimBusFeed):
+                app.state.shuttles.stop()
+            if shuttle_task:
+                shuttle_task.cancel()
+                try:
+                    await shuttle_task
+                except asyncio.CancelledError:
+                    pass
             if app.state.mqtt:
                 app.state.mqtt.disconnect()
                 app.state.mqtt.loop_stop()
@@ -127,6 +189,14 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
             app.state.store.close()
 
     app = FastAPI(title="CampusSafe drill gateway", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def revalidate_assets(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/assets/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     app.mount("/assets", StaticFiles(directory=WEB_DIR / "assets"), name="assets")
 
     @app.get("/healthz")
@@ -153,6 +223,7 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
                 and expiry is not None
                 and datetime.now(timezone.utc) < expiry
             ),
+            "shuttle_feed_configured": settings.shuttle_configured,
             "server_time": utc_now(),
         }
 
@@ -219,7 +290,7 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
 
     @app.get("/api/dashboard")
     def dashboard(request: Request, operator: str = Depends(require_operator)):
-        return request.app.state.store.snapshot()
+        return dashboard_snapshot(request.app)
 
     @app.post("/api/baselines/{zone_id}")
     async def set_baseline(
@@ -233,6 +304,44 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
         request.app.state.store.put("baseline", zone_id, row)
         announce(request.app)
         return row
+
+    @app.put("/api/pins/{node_id}")
+    async def save_device_pin(
+        node_id: str, pin: DevicePin, request: Request,
+        operator: str = Depends(require_operator),
+    ):
+        if node_id not in NODE_ZONES:
+            raise HTTPException(404, "Unknown device")
+        try:
+            inside = campus_contains(pin.latitude, pin.longitude)
+        except (OSError, ValueError, KeyError, TypeError):
+            raise HTTPException(503, "Campus boundary is unavailable") from None
+        if not inside:
+            raise HTTPException(
+                422, "Device location must be inside the mapped USM Main Campus boundary"
+            )
+        row = {
+            "node_id": node_id, "zone_id": NODE_ZONES[node_id],
+            "latitude": pin.latitude, "longitude": pin.longitude,
+            "updated_at": utc_now(), "updated_by": operator,
+        }
+        request.app.state.store.put(DEVICE_PIN_KIND, node_id, row)
+        announce(request.app)
+        return {
+            key: row[key]
+            for key in ("node_id", "zone_id", "latitude", "longitude", "updated_at")
+        }
+
+    @app.delete("/api/pins/{node_id}")
+    async def remove_device_pin(
+        node_id: str, request: Request, operator: str = Depends(require_operator),
+    ):
+        if node_id not in NODE_ZONES:
+            raise HTTPException(404, "Unknown device")
+        removed = request.app.state.store.delete(DEVICE_PIN_KIND, node_id)
+        if removed:
+            announce(request.app)
+        return {"node_id": node_id, "removed": removed}
 
     @app.post("/api/incidents/{incident_id}/{action}")
     async def transition(
@@ -271,7 +380,7 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
                 await socket.close(code=1008)
                 return
             socket.app.state.sockets.add(socket)
-            await socket.send_json({"type": "dashboard", "data": socket.app.state.store.snapshot()})
+            await socket.send_json({"type": "dashboard", "data": dashboard_snapshot(socket.app)})
             deadline = asyncio.get_running_loop().time() + 300
             while True:
                 # Reconnect and reauthorize periodically; do not leave old sessions open forever.
@@ -288,9 +397,15 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
     return app
 
 
+def dashboard_snapshot(app: FastAPI) -> dict:
+    snapshot = app.state.store.snapshot()
+    snapshot["shuttles"] = app.state.shuttles.snapshot()
+    return snapshot
+
+
 def announce(app: FastAPI):
     async def send():
-        event = {"type": "dashboard", "data": app.state.store.snapshot()}
+        event = {"type": "dashboard", "data": dashboard_snapshot(app)}
         for socket in tuple(app.state.sockets):
             try:
                 await socket.send_json(event)

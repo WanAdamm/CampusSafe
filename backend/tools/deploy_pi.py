@@ -12,6 +12,7 @@ and preserves /etc/campussafe/gateway.env unless --configure-from-env is given.
 
 import argparse
 import hashlib
+import ipaddress
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +29,9 @@ ANCHOR_SERVICE_FILE = "/etc/systemd/system/campussafe-anchor.service"
 ANCHOR_ENV_FILE = "/etc/campussafe/anchor.env"
 ANCHOR_USER = "anchor_1"
 ANCHOR_SERVICE = "campussafe-anchor"
+REMOTE_TLS_LISTENER = "/etc/mosquitto/conf.d/zz-campussafe-remote.conf"
+MOSQUITTO_DROPIN_DIR = "/etc/systemd/system/mosquitto.service.d"
+MOSQUITTO_TAILSCALE_DROPIN = f"{MOSQUITTO_DROPIN_DIR}/campussafe-tailscale.conf"
 
 # Only these values may be copied deliberately from the workstation's backend/.env.
 # The MQTT password, database path, and service networking stay under the Pi's own config.
@@ -57,6 +61,36 @@ def run(client, command: str, *, sudo: bool = False, timeout: int = 180):
         # Commands never put the SSH or MQTT password on the command line.
         raise RuntimeError(f"Remote command failed ({code}): {command}\n{error[-1500:]}")
     return output
+
+
+def tailscale_broker_dropin(pi5_ip: str) -> str:
+    """Wait for the tailnet IPv4 before binding the TLS listener at boot."""
+    ipaddress.IPv4Address(pi5_ip)
+    return "\n".join((
+        "[Unit]",
+        "Wants=tailscaled.service",
+        "After=tailscaled.service",
+        "StartLimitIntervalSec=0",
+        "",
+        "[Service]",
+        "Restart=always",
+        "RestartSec=2",
+        # The address appears after tailscaled starts. Without waiting, mosquitto
+        # exits on boot and systemd's five rapid restarts exhaust the start limit.
+        "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until "
+        "/usr/sbin/ip -4 -o addr show dev tailscale0 2>/dev/null | "
+        f"grep -Fq \"inet {pi5_ip}/\"; do sleep 1; done'",
+        "",
+    ))
+
+
+def install_tailscale_broker_dropin(client, stage: "Stage", pi5_ip: str) -> None:
+    dropin = stage.add_text(
+        "mosquitto-tailscale.conf", tailscale_broker_dropin(pi5_ip), mode=0o644
+    )
+    run(client, f"install -d -o root -g root -m 755 {MOSQUITTO_DROPIN_DIR}", sudo=True)
+    run(client, f"install -o root -g root -m 644 {dropin} {MOSQUITTO_TAILSCALE_DROPIN}",
+        sudo=True)
 
 
 def upload(sftp, source: Path, destination: str, mode=0o644):
@@ -523,6 +557,11 @@ def deploy_update(client, *, configure_from_env: bool):
     try:
         home = sftp.normalize(".")
         stage = Stage(sftp, home)
+        if run(client, f"test -f {REMOTE_TLS_LISTENER} && echo yes || echo no",
+               sudo=True) == "yes":
+            pi5_ip = run(client, "tailscale ip -4").splitlines()[0].strip()
+            install_tailscale_broker_dropin(client, stage, pi5_ip)
+            print(f"Ensured mosquitto waits for tailnet {pi5_ip} at boot")
         files = stage_payload(
             stage,
             mqtt_password=None,
@@ -558,6 +597,9 @@ def deploy_update(client, *, configure_from_env: bool):
             env_swapped = True
 
         run(client, "systemctl daemon-reload", sudo=True)
+        if run(client, "systemctl is-active mosquitto || true", sudo=True) != "active":
+            run(client, "systemctl reset-failed mosquitto || true", sudo=True)
+            run(client, "systemctl start mosquitto", sudo=True)
         run(client, f"mv {REMOTE_BACKEND}/campussafe {prev_pkg}", sudo=True)
         run(client, f"mv {new_pkg} {REMOTE_BACKEND}/campussafe", sudo=True)
         swapped = True
@@ -566,7 +608,7 @@ def deploy_update(client, *, configure_from_env: bool):
         print("Pi 5 local health:", health)
         print("App routes:", run(
             client,
-            "for p in / /sos /api/config /assets/dashboard.js /manifest.webmanifest; do "
+            "for p in / /sos /api/config /assets/dashboard.v2.js /manifest.webmanifest; do "
             "printf '%s ' \"$p\"; "
             "curl -fsS -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:8000$p || true; done",
         ))

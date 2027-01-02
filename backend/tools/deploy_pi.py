@@ -1,4 +1,4 @@
-"""Deploy or safely update the drill gateway on a verified Raspberry Pi 5.
+"""Deploy or safely update the gateway on a verified Raspberry Pi 5.
 
 Examples:
   python backend/tools/deploy_pi.py 100.x.y.z
@@ -41,8 +41,6 @@ CONFIG_OVERRIDE_KEYS = (
     "SUPABASE_ANON_KEY",
     "SUPABASE_SECRET_KEY",
     "CAMPUSSAFE_OPERATOR_EMAILS",
-    "CAMPUSSAFE_DRILL_CODE",
-    "CAMPUSSAFE_DRILL_CODE_EXPIRES",
 )
 
 
@@ -362,8 +360,6 @@ def fresh_env_text(configure_from_env: bool) -> tuple[str, dict[str, str]]:
         "CAMPUSSAFE_MQTT_PORT=1883",
         "CAMPUSSAFE_MQTT_USERNAME=gateway",
         "CAMPUSSAFE_MQTT_PASSWORD=__MQTT_PASSWORD__",
-        "CAMPUSSAFE_DRILL_CODE=",
-        "CAMPUSSAFE_DRILL_CODE_EXPIRES=",
         "CAMPUSSAFE_OPERATOR_EMAILS=",
         "SUPABASE_URL=",
         "SUPABASE_PUBLISHABLE_KEY=",
@@ -406,7 +402,7 @@ def deploy_new(client, *, resume: bool, configure_from_env: bool):
     if configure_from_env:
         overrides = local_config_overrides()
         if not overrides:
-            raise RuntimeError("No configurable Supabase/operator/drill values found in backend/.env")
+            raise RuntimeError("No configurable Supabase/operator values found in backend/.env")
         print("Configuring from backend/.env:", ", ".join(sorted(overrides)))
 
     sftp = client.open_sftp()
@@ -503,7 +499,7 @@ def deploy_update(client, *, configure_from_env: bool):
     if configure_from_env:
         overrides = local_config_overrides()
         if not overrides:
-            raise RuntimeError("No configurable Supabase/operator/drill values found in backend/.env")
+            raise RuntimeError("No configurable Supabase/operator values found in backend/.env")
         current_env = run(client, f"cat {ENV_FILE}", sudo=True)
         env_text = merge_env_text(current_env, overrides)
         print("Configuring from backend/.env:", ", ".join(sorted(overrides)))
@@ -753,7 +749,7 @@ if __name__ == "__main__":
                         help="Safely update app and web files on an existing install "
                              "(keeps Pi gateway.env unless --configure-from-env is also set)")
     parser.add_argument("--configure-from-env", action="store_true",
-                        help="Deliberately merge non-empty Supabase/operator/drill values "
+                        help="Deliberately merge non-empty Supabase/operator values "
                              "from backend/.env into the Pi gateway.env (never prints secrets)")
     args = parser.parse_args()
     deploy(args.host, resume=args.resume, update=args.update,

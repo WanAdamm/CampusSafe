@@ -69,7 +69,7 @@ EOF
 apparmor_parser -r /etc/apparmor.d/mosquitto
 cat > /etc/systemd/system/campussafe-cloud-mqtt.service <<EOF
 [Unit]
-Description=CampusSafe drill-only VM MQTT broker
+Description=CampusSafe VM MQTT broker
 After=network-online.target
 Wants=network-online.target
 

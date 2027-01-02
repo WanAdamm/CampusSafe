@@ -1,7 +1,7 @@
-/* CampusSafe drill phone PWA service worker.
+/* CampusSafe phone SOS PWA service worker.
    Caches only the offline shell for /sos. Dashboard pages and assets always use the network. */
 
-const CACHE = "campussafe-shell-v2";
+const CACHE = "campussafe-shell-v3";
 const SHELL = [
   "/sos",
   "/manifest.webmanifest",
@@ -61,7 +61,7 @@ self.addEventListener("fetch", (event) => {
           const cached = await cache.match("/sos");
           if (cached) return cached;
           return new Response(
-            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CampusSafe Drill — offline</title><body style="font-family:system-ui;background:#171719;color:#fff;padding:24px"><p><strong>DRILL — not monitored for emergencies</strong></p><p>The drill phone page has not been cached yet. Reconnect to the Pi gateway and reload once.</p></body>',
+            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CampusSafe SOS — offline</title><body style="font-family:system-ui;background:#171719;color:#fff;padding:24px"><p><strong>CampusSafe SOS</strong></p><p>The SOS phone page has not been cached yet. Reconnect to the Pi gateway and reload once.</p></body>',
             { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } },
           );
         }
@@ -74,7 +74,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () => {
         // A legacy root-scoped worker may still control the operator dashboard during
-        // migration; only the phone drill page may use the offline shell cache.
+        // migration; only the SOS phone page may use the offline shell cache.
         const client = event.clientId ? await self.clients.get(event.clientId) : null;
         if (!client || new URL(client.url).pathname !== "/sos") {
           return fetch(request);

@@ -146,8 +146,6 @@ def test_poller_uses_approved_url_token_and_keeps_last_positions_on_failure():
 def test_dashboard_exposes_unconfigured_and_configured_shuttle_state(tmp_path):
     settings = Settings(
         db_path=str(tmp_path / "gateway.sqlite3"),
-        drill_code="example-drill-code",
-        drill_code_expires=datetime.now(timezone.utc) + timedelta(hours=1),
         enable_mqtt=False,
     )
     app = create_app(settings, auth_hook=fake_operator_auth)
@@ -324,8 +322,6 @@ def test_app_uses_nimbus_feed_when_configured_without_connecting(monkeypatch, tm
     monkeypatch.setattr(NimBusFeed, "stop", lambda self: None)
     settings = Settings(
         db_path=str(tmp_path / "gateway.sqlite3"),
-        drill_code="example-drill-code",
-        drill_code_expires=datetime.now(timezone.utc) + timedelta(hours=1),
         enable_mqtt=False,
         shuttle_feed_source="NimBus locator (USM routes A-E)",
         shuttle_nimbus_broker_url="wss://broker.example:443",

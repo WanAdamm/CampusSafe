@@ -1,8 +1,5 @@
 const MYT = "Asia/Kuala_Lumpur";
-const ALIAS_KEY = "campussafe.drill.alias";
-const CODE_KEY = "campussafe.drill.code";
-const EVENT_KEY = "campussafe.drill.event";
-const ALIAS_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+const EVENT_KEY = "campussafe.sos.event";
 const UUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/;
 const ZONE_NAMES = {
   zone_a: "Zone A",
@@ -26,7 +23,6 @@ const state = {
   retryMode: false,
   result: null,
   deferredPrompt: null,
-  config: null,
   geoWatchToken: 0,
   initialized: false,
 };
@@ -117,62 +113,9 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-/* ---------- Field errors ---------- */
-
-function setFieldError(field, message) {
-  const input = field === "alias" ? dom.alias : dom.code;
-  const error = field === "alias" ? dom.aliasError : dom.codeError;
-  input.setAttribute("aria-invalid", "true");
-  error.textContent = message;
-  error.hidden = false;
-}
-
-function clearFieldError(field) {
-  const input = field === "alias" ? dom.alias : dom.code;
-  const error = field === "alias" ? dom.aliasError : dom.codeError;
-  input.removeAttribute("aria-invalid");
-  error.textContent = "";
-  error.hidden = true;
-}
-
-function clearFieldErrors() {
-  clearFieldError("alias");
-  clearFieldError("code");
-}
-
 function setFormError(message) {
   dom.formError.textContent = message;
   dom.formError.hidden = !message;
-}
-
-function validateForm() {
-  clearFieldErrors();
-  setFormError("");
-  let ok = true;
-  let firstInvalid = null;
-  const alias = dom.alias.value.trim();
-  const code = dom.code.value.trim();
-
-  if (!alias) {
-    setFieldError("alias", "Enter a volunteer alias, for example volunteer_1.");
-    ok = false;
-    firstInvalid = dom.alias;
-  } else if (!ALIAS_PATTERN.test(alias)) {
-    setFieldError("alias", "Use 1–32 letters, numbers, hyphens, or underscores only.");
-    ok = false;
-    firstInvalid = dom.alias;
-  }
-  if (!code) {
-    setFieldError("code", "Enter the current drill code from the operator.");
-    ok = false;
-    firstInvalid = firstInvalid || dom.code;
-  }
-  if (!ok) {
-    setFormError("Check the highlighted fields before sending.");
-    if (firstInvalid) firstInvalid.focus();
-    return null;
-  }
-  return { alias, code };
 }
 
 /* ---------- GPS & location ---------- */
@@ -193,7 +136,7 @@ function updateLocationSummary() {
 function refreshControls() {
   const busy = state.busy;
   const geo = state.geoBusy;
-  for (const control of [dom.alias, dom.code, dom.codeToggle, dom.zone]) control.disabled = busy;
+  dom.zone.disabled = busy;
   dom.gpsBtn.disabled = busy || geo;
   dom.gpsClear.disabled = busy;
   dom.sendBtn.disabled = busy || geo;
@@ -202,17 +145,17 @@ function refreshControls() {
   dom.sendBtn.classList.toggle("is-busy", busy);
 
   if (busy) {
-    dom.sendLabel.textContent = "Sending to Pi 5…";
+    dom.sendLabel.textContent = "Sending SOS…";
     dom.sendSub.textContent = "Waiting for the gateway to confirm receipt";
   } else if (geo) {
-    dom.sendLabel.textContent = state.retryMode ? "Retry drill SOS" : "Send drill SOS";
+    dom.sendLabel.textContent = state.retryMode ? "Retry SOS" : "Send SOS";
     dom.sendSub.textContent = "Waiting for the GPS fix before sending";
   } else if (state.retryMode) {
-    dom.sendLabel.textContent = "Retry drill SOS";
+    dom.sendLabel.textContent = "Retry SOS";
     dom.sendSub.textContent = "Reuses the same alert reference — no duplicate";
   } else {
-    dom.sendLabel.textContent = "Send drill SOS";
-    dom.sendSub.textContent = "Creates one practice alert on the Pi 5";
+    dom.sendLabel.textContent = "Send SOS";
+    dom.sendSub.textContent = "Sends one alert to the operator dashboard";
   }
 
   dom.gpsClear.hidden = !state.gps;
@@ -270,8 +213,8 @@ function requestGps() {
       if (accuracy !== undefined) state.gps.accuracy_m = accuracy;
       setGpsStatus(
         accuracy !== undefined
-          ? `GPS ready · ±${Math.round(accuracy)} m · only sent with this drill.`
-          : "GPS ready · only sent with this drill.",
+          ? `GPS ready · ±${Math.round(accuracy)} m · only sent with this SOS.`
+          : "GPS ready · only sent with this SOS.",
         "ready",
       );
       refreshControls();
@@ -311,11 +254,6 @@ function hideResult() {
   state.result = null;
 }
 
-function clearFormState() {
-  clearFieldErrors();
-  setFormError("");
-}
-
 function checkIcon() {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -353,11 +291,11 @@ function showSuccess({ id }) {
   const card = el("div", { class: "result-inner" },
     el("div", { class: "result-head" },
       el("span", { class: "result-icon", "aria-hidden": "true" }, checkIcon()),
-      el("h2", { class: "result-title", text: "Drill received by Pi 5" }),
+      el("h2", { class: "result-title", text: "SOS received by Pi 5" }),
     ),
     el("p", {
       class: "result-body",
-      text: `The gateway saved this practice alert at ${receivedAt} MYT and your operator can now acknowledge and dispatch it on the dashboard. This confirms drill receipt only — it is not an emergency response, no one is dispatched, and USM security has not been contacted.`,
+      text: `The gateway saved this SOS at ${receivedAt} MYT and it is now on the operator dashboard for acknowledgement and dispatch. This confirms receipt by the Pi 5.`,
     }),
     el("p", { class: "result-ref" }, "Alert reference · ", el("span", { class: "mono", text: reference })),
     el("div", { class: "result-actions" },
@@ -365,8 +303,8 @@ function showSuccess({ id }) {
         class: "btn btn-primary",
         type: "button",
         id: "send-another-btn",
-        text: "Send another drill",
-        onclick: resetForNextDrill,
+        text: "Send another SOS",
+        onclick: resetForNextSOS,
       }),
     ),
   );
@@ -414,11 +352,6 @@ function showError(outcome) {
     return;
   }
 
-  let focusField = null;
-  if (outcome.fieldError) {
-    setFieldError(outcome.fieldError.field, outcome.fieldError.message);
-    focusField = outcome.fieldError.field === "alias" ? dom.alias : dom.code;
-  }
   const card = el("div", { class: "result-inner" },
     el("div", { class: "result-head" },
       el("span", { class: "result-icon", "aria-hidden": "true" }, alertIcon()),
@@ -428,28 +361,14 @@ function showError(outcome) {
     outcome.reference
       ? el("p", { class: "result-ref" }, "Alert reference kept for retry · ", el("span", { class: "mono", text: outcome.reference }))
       : null,
-    (outcome.retryable || outcome.focusCode)
+    outcome.retryable
       ? el("div", { class: "result-actions" },
-        outcome.retryable
-          ? el("button", {
-            class: "btn btn-secondary",
-            type: "button",
-            text: "Try again",
-            onclick: () => { dom.form.requestSubmit(); },
-          })
-          : null,
-        outcome.focusCode
-          ? el("button", {
-            class: "btn btn-secondary",
-            type: "button",
-            text: "Edit drill code",
-            onclick: () => {
-              dom.code.focus();
-              dom.code.select();
-              dom.code.scrollIntoView({ block: "center" });
-            },
-          })
-          : null,
+        el("button", {
+          class: "btn btn-secondary",
+          type: "button",
+          text: "Try again",
+          onclick: () => { dom.form.requestSubmit(); },
+        }),
       )
       : null,
   );
@@ -458,21 +377,15 @@ function showError(outcome) {
   dom.result.setAttribute("role", "alert");
   dom.result.setAttribute("aria-live", "assertive");
   dom.result.hidden = false;
-
-  if (focusField) {
-    focusField.focus();
-    if (focusField === dom.code) focusField.select();
-  } else {
-    dom.result.focus({ preventScroll: true });
-    scrollToResult();
-  }
+  dom.result.focus({ preventScroll: true });
+  scrollToResult();
 }
 
-function resetForNextDrill() {
+function resetForNextSOS() {
   hideResult();
-  clearFormState();
+  setFormError("");
   state.retryMode = false;
-  state.confirmed = false;
+  state.confirmedEventId = null;
   state.busy = false;
   state.geoBusy = false;
   state.geoWatchToken += 1;
@@ -483,18 +396,14 @@ function resetForNextDrill() {
   dom.form.classList.remove("is-hidden-after-success");
   newEventId();
   refreshControls();
-  dom.alias.focus();
+  dom.sendBtn.focus();
   dom.form.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
 /* ---------- Submit ---------- */
 
-function buildPayload({ alias, code }) {
-  const payload = {
-    event_id: state.eventId,
-    drill_code: code,
-    test_id: alias,
-  };
+function buildPayload() {
+  const payload = { event_id: state.eventId };
   if (state.gps) {
     payload.latitude = state.gps.latitude;
     payload.longitude = state.gps.longitude;
@@ -508,31 +417,20 @@ function offlineOutcome() {
   state.retryMode = true;
   return {
     code: "offline",
-    title: "You are offline — drill not sent",
-    body: "Reconnect to the campus test network or tailnet, then press Try again. Nothing is queued in the background; the same alert reference is kept so a retry cannot create a duplicate.",
+    title: "You are offline — SOS not sent",
+    body: "Reconnect to the campus network or tailnet, then press Try again. Nothing is queued in the background; the same alert reference is kept so a retry cannot create a duplicate.",
     retryable: true,
     reference: state.eventId,
   };
 }
 
 function statusOutcome(status) {
-  if (status === 403) {
-    state.retryMode = false;
-    return {
-      code: "invalid_code",
-      title: "Drill code not accepted",
-      body: "The Pi 5 rejected that drill code as invalid or expired. Ask the operator for the current code and try again. No incident was created for this attempt.",
-      fieldError: { field: "code", message: "That drill code is wrong or has expired." },
-      focusCode: true,
-      retryable: false,
-    };
-  }
   if (status === 429) {
     state.retryMode = false;
     return {
       code: "rate_limit",
-      title: "Too many drill attempts",
-      body: "The Pi 5 rate limit was reached for this alias. Wait about a minute, then try again. No incident was created for this attempt.",
+      title: "Too many SOS attempts",
+      body: "The Pi 5 rate limit was reached for this network. Wait about a minute, then try again. No alert was created for this attempt.",
       retryable: false,
     };
   }
@@ -540,8 +438,8 @@ function statusOutcome(status) {
     state.retryMode = false;
     return {
       code: "validation",
-      title: "Check the drill details",
-      body: "The Pi 5 rejected some details. Check the alias (1–32 letters, numbers, hyphens, or underscores), the drill code, and the selected zone, then try again.",
+      title: "Check the SOS details",
+      body: "The Pi 5 rejected some details. Check the selected zone and shared location, then try again.",
       retryable: false,
     };
   }
@@ -549,8 +447,8 @@ function statusOutcome(status) {
     state.retryMode = false;
     return {
       code: "not_found",
-      title: "Drill endpoint not found",
-      body: "This page reached a server that did not recognise the drill endpoint. Check that you are using the current Pi 5 address, reload the page, and try again.",
+      title: "SOS endpoint not found",
+      body: "This page reached a server that did not recognise the SOS endpoint. Check that you are using the current Pi 5 address, reload the page, and try again.",
       retryable: false,
     };
   }
@@ -558,7 +456,7 @@ function statusOutcome(status) {
     state.retryMode = true;
     return {
       code: "server_error",
-      title: "Pi 5 did not confirm the drill",
+      title: "Pi 5 did not confirm the SOS",
       body: `The gateway returned an error (HTTP ${status}) before confirming receipt. If the alert was saved, retrying with the same alert reference will not create a duplicate.`,
       retryable: true,
       reference: state.eventId,
@@ -567,7 +465,7 @@ function statusOutcome(status) {
   state.retryMode = false;
   return {
     code: "rejected",
-    title: "Drill not accepted",
+    title: "SOS not accepted",
     body: `The Pi 5 rejected the request (HTTP ${status}). Check the form details and try again.`,
     retryable: false,
   };
@@ -576,11 +474,6 @@ function statusOutcome(status) {
 async function handleSubmit(event) {
   event.preventDefault();
   if (state.busy || state.geoBusy) return;
-  const values = validateForm();
-  if (!values) return;
-
-  storageSet("local", ALIAS_KEY, values.alias);
-  storageSet("session", CODE_KEY, dom.code.value);
   if (!state.eventId) newEventId();
 
   if (navigator.onLine === false) {
@@ -599,7 +492,7 @@ async function handleSubmit(event) {
     const response = await fetchWithTimeout("/api/sos", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(buildPayload(values)),
+      body: JSON.stringify(buildPayload()),
     }, 12000);
     let data = null;
     try {
@@ -612,7 +505,7 @@ async function handleSubmit(event) {
     } else if (response.ok) {
       outcome = {
         code: "unclear",
-        title: "Pi 5 response was unclear — drill not confirmed",
+        title: "Pi 5 response was unclear — SOS not confirmed",
         body: "The gateway replied without a confirmation reference. Try again; the same alert reference is reused so a saved alert will not be duplicated.",
         retryable: true,
         reference: state.eventId,
@@ -624,10 +517,10 @@ async function handleSubmit(event) {
     const timedOut = error && error.name === "AbortError";
     outcome = {
       code: timedOut ? "timeout" : "unreachable",
-      title: timedOut ? "Pi 5 did not answer — drill not confirmed" : "Pi 5 not reached — drill not sent",
+      title: timedOut ? "Pi 5 did not answer — SOS not confirmed" : "Pi 5 not reached — SOS not sent",
       body: timedOut
         ? "The request timed out before the Pi 5 confirmed receipt. Check the connection and try again; the same alert reference is reused so a duplicate will not be created if the alert was already saved."
-        : "The request failed before the Pi 5 confirmed receipt. Check that you are connected to the campus test network or tailnet, then try again. Retrying reuses the same alert reference so a duplicate will not be created.",
+        : "The request failed before the Pi 5 confirmed receipt. Check that you are connected to the campus network or tailnet, then try again. Retrying reuses the same alert reference so a duplicate will not be created.",
       retryable: true,
       reference: state.eventId,
     };
@@ -640,7 +533,7 @@ async function handleSubmit(event) {
   if (outcome.type === "success") {
     state.confirmedEventId = state.eventId;
     state.retryMode = false;
-    // A confirmed drill will not be retried, so the next drill gets a fresh reference.
+    // A confirmed SOS will not be retried, so the next one gets a fresh reference.
     state.eventId = null;
     storageSet("session", EVENT_KEY, null);
     showSuccess(outcome);
@@ -651,21 +544,7 @@ async function handleSubmit(event) {
   }
 }
 
-/* ---------- Config, install, PWA ---------- */
-
-async function loadConfig() {
-  try {
-    const response = await fetchWithTimeout("/api/config", { cache: "no-store" }, 6000);
-    if (!response.ok) return;
-    const config = await response.json();
-    state.config = config;
-    if (config && config.drill_code_configured === false) {
-      dom.configWarning.hidden = false;
-    }
-  } catch {
-    /* Offline shell or unreachable gateway: the send attempt will explain what happened. */
-  }
-}
+/* ---------- Install, PWA ---------- */
 
 function updateOnlineState() {
   const offline = navigator.onLine === false;
@@ -673,7 +552,7 @@ function updateOnlineState() {
   if (!offline && state.result && state.result.code === "offline") {
     const updated = {
       code: "offline",
-      title: "Back online — drill not sent yet",
+      title: "Back online — SOS not sent yet",
       body: "Connection restored. Press Try again or the red send button to retry with the same alert reference. Nothing is sent automatically.",
       retryable: true,
       reference: state.result.reference,
@@ -741,42 +620,15 @@ function registerServiceWorker() {
 
 function bindEvents() {
   dom.form.addEventListener("submit", handleSubmit);
-
-  dom.alias.addEventListener("input", () => {
-    clearFieldError("alias");
-    setFormError("");
-    storageSet("local", ALIAS_KEY, dom.alias.value.trim() || null);
-  });
-  dom.code.addEventListener("input", () => {
-    clearFieldError("code");
-    setFormError("");
-    storageSet("session", CODE_KEY, dom.code.value || null);
-  });
-
-  dom.codeToggle.addEventListener("click", () => {
-    const show = dom.code.type === "password";
-    dom.code.type = show ? "text" : "password";
-    dom.codeToggle.textContent = show ? "Hide" : "Show";
-    dom.codeToggle.setAttribute("aria-label", show ? "Hide drill code" : "Show drill code");
-    dom.codeToggle.setAttribute("aria-pressed", show ? "true" : "false");
-    dom.code.focus();
-  });
-
   dom.gpsBtn.addEventListener("click", requestGps);
   dom.gpsClear.addEventListener("click", clearGps);
   dom.zone.addEventListener("change", updateLocationSummary);
-
   window.addEventListener("online", updateOnlineState);
   window.addEventListener("offline", updateOnlineState);
 }
 
 function init() {
   dom.form = $("sos-form");
-  dom.alias = $("test-id");
-  dom.aliasError = $("test-id-error");
-  dom.code = $("drill-code");
-  dom.codeError = $("drill-code-error");
-  dom.codeToggle = $("code-toggle");
   dom.zone = $("zone-id");
   dom.gpsBtn = $("gps-btn");
   dom.gpsBtnLabel = $("gps-btn-label");
@@ -788,21 +640,14 @@ function init() {
   dom.sendSub = $("send-sub");
   dom.formError = $("form-error");
   dom.result = $("result");
-  dom.configWarning = $("config-warning");
   dom.offlineNote = $("offline-note");
   dom.installBtn = $("install-btn");
-
-  const savedAlias = storageGet("local", ALIAS_KEY);
-  if (savedAlias && ALIAS_PATTERN.test(savedAlias)) dom.alias.value = savedAlias;
-  const savedCode = storageGet("session", CODE_KEY);
-  if (savedCode) dom.code.value = savedCode;
 
   restoreEventId();
   setGpsStatus("GPS not shared.");
   refreshControls();
   updateOnlineState();
   bindEvents();
-  loadConfig();
   setupInstallPrompt();
   registerServiceWorker();
   state.initialized = true;

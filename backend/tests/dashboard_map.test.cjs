@@ -41,7 +41,7 @@ class Node {
 
 function setup() {
   const elements = Object.fromEntries([
-    "campus-map", "map-unplaced", "map-desc", "zone-list", "zone-avg-chart",
+    "campus-map", "map-unplaced", "map-desc", "zone-table", "zone-list", "zone-avg-chart",
     "main-content", "side-col", "incident-panel", "map-building-select",
     "map-building-detail", "map-wrap", "pin-mode-toggle", "pin-panel",
     "pin-device-select", "pin-summary", "pin-preview-status", "pin-save",
@@ -106,10 +106,12 @@ test("live snapshots replace markers, count coincident GPS reports and list ever
   const markers = vm.runInContext("state.map.markers.children", context);
   assert.equal(markers.length, 1);
   assert.equal(markers[0].children[2].textContent, "2");
-  assert.match(markers[0].children[3].textContent, /DRILL — not monitored for emergencies/);
+  assert.doesNotMatch(markers[0].children[3].textContent, /DRILL|not monitored/);
+  assert.match(markers[0].children[3].textContent, /Phone SOS/);
   assert.match(elements["map-unplaced"].children[0].textContent, /4/);
   assert.equal(elements["map-unplaced"].children[1].children.length, 4);
-  assert.match(elements["map-desc"].textContent, /6 active drill incidents: 2 with in-campus GPS positions, 4 without/);
+  assert.match(elements["map-desc"].textContent, /6 active incidents: 2 with in-campus GPS positions, 4 without/);
+  assert.doesNotMatch(elements["map-desc"].textContent, /DRILL|not monitored/);
 
   context.incidents = [gps("7", 5.3574323, 100.3035504)];
   vm.runInContext("state.snapshot = { incidents }; renderMap()", context);
@@ -147,10 +149,22 @@ test("zone readings show BLE-only index and never show historical Wi-Fi counts",
   vm.runInContext("state.snapshot = { zones }; renderZones()", context);
   const row = elements["zone-list"].children[0];
   const [ident, metrics, status] = row.children;
+  assert.equal(ident.children[0].children[0].textContent, "A");
+  assert.equal(ident.children[0].children[0].attributes["aria-hidden"], "true");
   assert.equal(ident.children[1].children[0].textContent, "Observed BLE baseline 10");
   assert.deepEqual(metrics.children.map((metric) => metric.children[0].textContent), ["BLE", "Index"]);
   assert.deepEqual(metrics.children.map((metric) => metric.children[1].textContent), ["5", "50.0"]);
   assert.equal(status.children[0].textContent, "BLE ready");
+  assert.equal(elements["zone-table"].attributes["is-empty"], false);
+});
+
+test("zone readings hide the column header and table frame while waiting", () => {
+  const { context, elements } = setup();
+  vm.runInContext("state.snapshot = null; renderZones()", context);
+  const [empty] = elements["zone-list"].children;
+  assert.equal(empty.className, "empty-box");
+  assert.equal(elements["zone-table"].attributes["is-empty"], true);
+  assert.equal(empty.children[0].textContent, "Waiting for zone readings");
 });
 
 test("zone readings chart averages healthy BLE windows from the last 10 minutes", () => {
@@ -521,7 +535,7 @@ test("call post pin turns red for active call-post incidents and returns to norm
   assert.match(pins[2].attributes.class, /device-pin/);
   assert.match(pins[2].attributes.class, /is-incident/);
   assert.equal(pins[2].attributes["data-incident-active"], "true");
-  assert.match(pins[2].children[2].textContent, /Active call-post drill incident; pin shown red/);
+  assert.match(pins[2].children[2].textContent, /Active call-post incident; pin shown red/);
   assert.match(elements["map-desc"].textContent, /Call post incident active: Zone C call post pin shown red/);
 
   vm.runInContext("state.snapshot = { incidents: [phoneIncident], pins }; renderMap()", context);
@@ -701,7 +715,7 @@ test("service worker caches only the phone shell and leaves dashboard assets on 
     await dispatchFetch("http://gateway.test/assets/sos.js", { clientId: "phone-client" }),
     true,
   );
-  assert.ok(cacheStore.get("campussafe-shell-v2").entries.has("http://gateway.test/assets/sos.js"));
+  assert.ok(cacheStore.get("campussafe-shell-v3").entries.has("http://gateway.test/assets/sos.js"));
   assert.equal(
     await dispatchFetch("http://gateway.test/sos", { mode: "navigate", clientId: "phone-client" }),
     true,

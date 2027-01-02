@@ -1,8 +1,8 @@
 {
   "id": "/sos",
-  "name": "CampusSafe Drill",
-  "short_name": "CampusSafe Drill",
-  "description": "Practice drill SOS for the CampusSafe prototype. DRILL — not monitored for emergencies.",
+  "name": "CampusSafe SOS",
+  "short_name": "CampusSafe SOS",
+  "description": "CampusSafe phone SOS for USM Main Campus.",
   "lang": "en",
   "start_url": "/sos",
   "scope": "/",

@@ -1,4 +1,4 @@
-"""Expose the local drill gateway through private Tailscale Serve (never Funnel)."""
+"""Expose the local gateway through private Tailscale Serve (never Funnel)."""
 
 import argparse
 
@@ -17,7 +17,7 @@ def expose(host: str):
         if "No serve config" not in status:
             raise RuntimeError("Existing Tailscale Serve configuration; inspect it first")
         # Some tailnets require an administrator to approve HTTPS first.
-        run(client, "timeout 15s tailscale serve --bg --yes 8000", sudo=True,
+        run(client, "timeout 15s tailscale serve --bg --https=443 --yes 8000", sudo=True,
             timeout=25)
         print(run(client, "tailscale serve status"))
 

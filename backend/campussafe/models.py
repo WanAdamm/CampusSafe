@@ -59,8 +59,6 @@ class Health(Envelope):
 
 class PhoneSOS(StrictModel):
     event_id: str = Field(pattern=EVENT_ID_PATTERN)
-    drill_code: str = Field(min_length=1, max_length=128)
-    test_id: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
     zone_id: Literal["zone_a", "zone_b", "zone_c"] | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)

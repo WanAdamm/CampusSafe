@@ -26,8 +26,6 @@ async def fake_operator_auth(token):
 def client(tmp_path):
     settings = Settings(
         db_path=str(tmp_path / "gateway.sqlite3"),
-        drill_code="example-drill-code",
-        drill_code_expires=datetime.now(timezone.utc) + timedelta(hours=1),
         enable_mqtt=False,
     )
     with TestClient(create_app(settings, auth_hook=fake_operator_auth)) as test_client:
@@ -41,20 +39,35 @@ def headers():
 def phone_payload():
     return {
         "event_id": str(uuid4()),
-        "drill_code": "example-drill-code",
-        "test_id": "volunteer_1",
         "zone_id": "zone_a",
     }
 
 
-def test_phone_sos_deduplicates_and_requires_valid_drill_code(client):
+def test_phone_sos_is_anonymous_and_deduplicates_retries(client):
     payload = phone_payload()
-    assert client.post("/api/sos", json={**payload, "drill_code": "wrong"}).status_code == 403
+    assert client.post("/api/sos", json={**payload, "drill_code": "x"}).status_code == 422
+    assert client.post("/api/sos", json={**payload, "test_id": "volunteer_1"}).status_code == 422
     assert client.post("/api/sos", json=payload).json()["state"] == "received"
     assert client.post("/api/sos", json=payload).json()["id"] == payload["event_id"]
     assert client.get("/api/dashboard").status_code == 401
-    assert client.get("/api/dashboard", headers=headers()).json()["incidents"][0]["test_id"] == "volunteer_1"
+    incident = client.get("/api/dashboard", headers=headers()).json()["incidents"][0]
+    assert incident["id"] == payload["event_id"]
+    assert incident["source"] == "phone"
+    assert "test_id" not in incident
     assert len(client.app.state.store.list("incident")) == 1
+
+
+def test_phone_sos_rate_limits_anonymous_submissions_per_ip(client):
+    payloads = [phone_payload() for _ in range(10)]
+    for payload in payloads:
+        assert client.post("/api/sos", json=payload).status_code == 200
+    assert client.post("/api/sos", json=phone_payload()).status_code == 429
+    assert len(client.app.state.store.list("incident")) == 10
+    # A retry of an already-saved event still returns the original receipt.
+    assert client.post("/api/sos", json=payloads[0]).status_code == 200
+    # Other clients behind the reverse proxy keep their own per-IP allowance.
+    other = {"X-Forwarded-For": "203.0.113.9, 100.64.0.1"}
+    assert client.post("/api/sos", json=phone_payload(), headers=other).status_code == 200
 
 
 def test_post_sos_without_pir_and_transition_audit(client):
@@ -173,7 +186,7 @@ def test_outbox_does_not_erase_newer_update(tmp_path):
 def test_websocket_requires_operator_token(client):
     with client.websocket_connect("/ws/dashboard") as socket:
         socket.send_json({"type": "auth", "access_token": "operator-token"})
-        assert socket.receive_json()["data"]["label"].startswith("DRILL")
+        assert socket.receive_json()["data"]["label"] == "CampusSafe operations"
 
 
 def test_supabase_auth_restricts_operator_and_caches_verified_session():
@@ -202,8 +215,6 @@ def test_supabase_auth_restricts_operator_and_caches_verified_session():
 def test_public_config_and_app_shell_routes(tmp_path):
     settings = Settings(
         db_path=str(tmp_path / "gateway.sqlite3"),
-        drill_code="private-drill-code",
-        drill_code_expires=datetime.now(timezone.utc) + timedelta(hours=1),
         supabase_url="https://project.supabase.co",
         supabase_publishable_key="publishable-key",
         supabase_secret_key="server-only-secret-key",
@@ -211,24 +222,28 @@ def test_public_config_and_app_shell_routes(tmp_path):
         enable_mqtt=False,
     )
     with TestClient(create_app(settings, auth_hook=fake_operator_auth)) as app:
+        assert app.get("/healthz").json() == {"status": "running", "mode": "live"}
         config = app.get("/api/config")
         assert config.status_code == 200
         payload = config.json()
-        assert payload["label"].startswith("DRILL")
+        assert payload["label"] == "CampusSafe operations"
         assert payload["supabase_url"] == "https://project.supabase.co"
         assert payload["supabase_publishable_key"] == "publishable-key"
         assert payload["operator_login_configured"] is True
         assert payload["cloud_sync_configured"] is True
-        assert payload["drill_code_configured"] is True
+        assert "drill_code_configured" not in payload
         body = config.text
         assert "server-only-secret-key" not in body
-        assert "private-drill-code" not in body
         assert "operator@example.test" not in body
 
         dashboard = app.get("/")
         assert dashboard.status_code == 200
-        assert "DRILL — not monitored for emergencies" in dashboard.text
-        assert "BLE / Index" in dashboard.text
+        assert "DRILL" not in dashboard.text
+        assert "not monitored" not in dashboard.text
+        assert "prototype" not in dashboard.text
+        assert 'id="zone-table"' in dashboard.text
+        assert ">BLE<" in dashboard.text
+        assert ">Index<" in dashboard.text
         assert "Wi-Fi baseline count" not in dashboard.text
         assert 'id="baseline-dialog"' not in dashboard.text
         assert "same MYT hour on three prior days" in dashboard.text
@@ -239,12 +254,19 @@ def test_public_config_and_app_shell_routes(tmp_path):
 
         phone = app.get("/sos")
         assert phone.status_code == 200
-        assert "DRILL — not monitored for emergencies" in phone.text
+        assert "Send an SOS" in phone.text
+        assert "drill_code" not in phone.text
+        assert "test_id" not in phone.text
+        assert "Test ID" not in phone.text
+        assert "DRILL" not in phone.text
+        assert "not monitored" not in phone.text
         assert "/manifest.webmanifest" in phone.text
 
         manifest = app.get("/manifest.webmanifest")
         assert manifest.status_code == 200
         assert manifest.json()["start_url"] == "/sos"
+        assert manifest.json()["name"] == "CampusSafe SOS"
+        assert "DRILL" not in manifest.text
         assert any(icon.get("purpose") == "maskable" for icon in manifest.json()["icons"])
 
         worker = app.get("/sw.js")
@@ -252,15 +274,24 @@ def test_public_config_and_app_shell_routes(tmp_path):
         assert "javascript" in worker.headers["content-type"]
         assert worker.headers["service-worker-allowed"] == "/"
         assert "/api/" in worker.text
-        assert "campussafe-shell-v2" in worker.text
+        assert "campussafe-shell-v3" in worker.text
         assert '"/sos"' in worker.text
+        assert "DRILL" not in worker.text
+        assert "not monitored" not in worker.text
 
         assert app.get("/assets/base.css").status_code == 200
         dashboard_js = app.get("/assets/dashboard.v2.js")
         assert dashboard_js.status_code == 200
         assert dashboard_js.headers["cache-control"] == "no-cache"
+        assert "DRILL" not in dashboard_js.text
+        assert "not monitored" not in dashboard_js.text
         assert app.get("/assets/dashboard.v2.css").status_code == 200
-        assert app.get("/assets/sos.js").status_code == 200
+        sos_js = app.get("/assets/sos.js")
+        assert sos_js.status_code == 200
+        assert "DRILL" not in sos_js.text
+        assert "not monitored" not in sos_js.text
+        assert "drill_code" not in sos_js.text
+        assert "test_id" not in sos_js.text
         assert "/assets/dashboard.js" not in dashboard.text
         icon = app.get("/assets/icons/icon-192.png")
         assert icon.status_code == 200

@@ -1,4 +1,4 @@
-"""CampusSafe drill anchor: counts nearby BLE advertisements and publishes aggregates.
+"""CampusSafe anchor: counts nearby BLE advertisements and publishes aggregates.
 
 Only salted digests of radio addresses seen during the current 60-second window
 are held in memory; raw addresses are never logged, persisted, or published.

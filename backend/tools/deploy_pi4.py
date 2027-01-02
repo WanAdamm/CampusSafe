@@ -1,4 +1,4 @@
-"""Install the Zone B drill anchor with its own native HCI BLE scan.
+"""Install the Zone B anchor with its own native HCI BLE scan.
 
 The Pi 5 gains a tailnet-only TLS MQTT listener and an anchor_2-only broker
 account. The Pi 4 scans directly with hcitool, so fullbus-sensor must be
@@ -93,7 +93,7 @@ def create_tls(pi5, stage: Stage, pi5_ip: str):
     run(pi5, f"install -d -o root -g mosquitto -m 750 {PI5_TLS}", sudo=True)
     run(pi5, "openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 365 "
         f"-keyout {PI5_TLS}/ca.key -out {PI5_TLS}/ca.crt "
-        "-subj '/CN=CampusSafe drill MQTT CA' "
+        "-subj '/CN=CampusSafe MQTT CA' "
         "-addext 'basicConstraints=critical,CA:TRUE' "
         "-addext 'keyUsage=critical,keyCertSign,cRLSign'", sudo=True, timeout=60)
     run(pi5, "openssl req -new -newkey rsa:2048 -sha256 -nodes "

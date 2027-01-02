@@ -1,6 +1,5 @@
 import os
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -20,8 +19,6 @@ class Settings:
     supabase_publishable_key: str = ""
     supabase_secret_key: str = ""
     operator_emails: tuple[str, ...] = ()
-    drill_code: str = ""
-    drill_code_expires: datetime | None = None
     enable_mqtt: bool = True
     shuttle_feed_url: str = ""
     shuttle_feed_token: str = ""
@@ -42,10 +39,6 @@ class Settings:
     def from_env(cls) -> "Settings":
         # Local backend/.env fills only unset variables; systemd env still wins in production.
         load_dotenv(BACKEND_ENV_FILE, override=False)
-        expiry = os.getenv("CAMPUSSAFE_DRILL_CODE_EXPIRES", "")
-        parsed = datetime.fromisoformat(expiry.replace("Z", "+00:00")) if expiry else None
-        if parsed and parsed.tzinfo is None:
-            raise ValueError("CAMPUSSAFE_DRILL_CODE_EXPIRES must include a timezone")
         return cls(
             db_path=os.getenv("CAMPUSSAFE_DB_PATH", cls.db_path),
             mqtt_host=os.getenv("CAMPUSSAFE_MQTT_HOST", cls.mqtt_host),
@@ -65,8 +58,6 @@ class Settings:
                 for email in os.getenv("CAMPUSSAFE_OPERATOR_EMAILS", "").split(",")
                 if email.strip()
             ),
-            drill_code=os.getenv("CAMPUSSAFE_DRILL_CODE", ""),
-            drill_code_expires=parsed,
             shuttle_feed_url=os.getenv("CAMPUSSAFE_SHUTTLE_FEED_URL", ""),
             shuttle_feed_token=os.getenv("CAMPUSSAFE_SHUTTLE_FEED_TOKEN", ""),
             shuttle_feed_source=os.getenv("CAMPUSSAFE_SHUTTLE_FEED_SOURCE", "Approved shuttle feed"),
@@ -75,14 +66,4 @@ class Settings:
             shuttle_nimbus_topic=os.getenv("CAMPUSSAFE_SHUTTLE_NIMBUS_TOPIC", ""),
             shuttle_nimbus_username=os.getenv("CAMPUSSAFE_SHUTTLE_NIMBUS_USERNAME", ""),
             shuttle_nimbus_password=os.getenv("CAMPUSSAFE_SHUTTLE_NIMBUS_PASSWORD", ""),
-        )
-
-    def accepts_drill_code(self, code: str) -> bool:
-        import hmac
-
-        return (
-            bool(self.drill_code)
-            and self.drill_code_expires is not None
-            and datetime.now(timezone.utc) < self.drill_code_expires
-            and hmac.compare_digest(code, self.drill_code)
         )

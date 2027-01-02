@@ -1,5 +1,5 @@
 [Unit]
-Description=CampusSafe Zone B drill anchor (not an emergency service)
+Description=CampusSafe Zone B anchor
 After=network-online.target tailscaled.service bluetooth.service
 Wants=network-online.target tailscaled.service bluetooth.service
 

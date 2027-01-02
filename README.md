@@ -1,17 +1,17 @@
 # CampusSafe
 
-**DRILL — not monitored for emergencies.** CampusSafe is a university-assignment prototype for infrastructure-only IoT safety and radio-activity monitoring. It demonstrates a three-zone drill SOS and activity system using real BLE sensor readings; nothing is routed to USM security or any real emergency service.
+CampusSafe is an infrastructure-only IoT safety and radio-activity monitoring system. It provides a three-zone SOS and activity dashboard using real BLE sensor readings.
 
 ## What it does
 
-- **Drill SOS from a phone or fixed call post** — a short-lived drill code lets a phone tester submit a drill over HTTPS; an ESP32-S3 call post sends button/press events over authenticated MQTT. PIR motion is supporting context and never blocks a button press.
+- **SOS from a phone or fixed call post** — a phone submits an anonymous SOS over HTTPS; an ESP32-S3 call post sends button/press events over authenticated MQTT. PIR motion is supporting context and never blocks a button press.
 - **Live operator dashboard** — Supabase-authenticated operators see node health, zone activity readings, a locally bundled USM Main Campus map, and an incident queue that steps through acknowledge → dispatch → resolve.
 - **Optional shuttle overlay** - a separate map layer labels approved-feed shuttle positions with their route letter (`A`-`E`, `T310`) and hides stale positions; it is off unless an approved NimBus MQTT or JSON feed is configured and never feeds SOS/incident logic.
 - **Infrastructure-only activity index** — Pi 5 (Zone A), Pi 4 (Zone B), and ESP32-S3 (Zone C) anchors count distinct BLE observations per 60-second window and publish **aggregate counts only**. Scanned identifiers and temporary salted digests never leave the anchor's memory.
 - **Resilient local gateway** — FastAPI on the Pi 5 validates and deduplicates messages, stores incidents and telemetry in SQLite, streams updates over WebSocket, and syncs permitted records to Supabase when internet is available.
-- **Offline-friendly web app** — the operator dashboard (`/`) and phone drill PWA (`/sos`) are served by the same FastAPI process with self-hosted fonts, icons, scripts, and map data, so no CDN is required on the tailnet.
+- **Offline-friendly web app** — the operator dashboard (`/`) and phone SOS PWA (`/sos`) are served by the same FastAPI process with self-hosted fonts, icons, scripts, and map data, so no CDN is required on the tailnet.
 
-CampusSafe is **not** a production emergency service, a pedestrian counter, or a precise location tracker. See [Limitations](#limitations).
+CampusSafe is **not** a pedestrian counter or a precise location tracker. See [Limitations](#limitations).
 
 ## Architecture
 
@@ -35,7 +35,7 @@ Zone activity uses an experimental BLE activity index: the current BLE count is 
 | Path | Contents |
 | --- | --- |
 | `backend/campussafe/` | FastAPI app, MQTT handling, storage, anchors, and the bundled web app |
-| `backend/campussafe/web/` | Operator dashboard, phone drill PWA, service worker, icons, and bundled USM Main Campus map |
+| `backend/campussafe/web/` | Operator dashboard, phone SOS PWA, service worker, icons, and bundled USM Main Campus map |
 | `backend/tools/` | Pi 5 / Pi 4 deployment, smoke checks, and Supabase connectivity helpers |
 | `backend/deploy/` | Example systemd units, Mosquitto config/ACLs, and TLS relay provisioning |
 | `backend/tests/` | Backend `pytest` suite and dashboard `node --test` suite |
@@ -59,9 +59,9 @@ copy .env.example .env   # fill values; .env is git-ignored
 uvicorn campussafe.app:app --host 127.0.0.1 --port 8000
 ```
 
-Then open `http://127.0.0.1:8000/` for the dashboard and `http://127.0.0.1:8000/sos` for the phone drill page. `GET /healthz` reports `{"status":"running","mode":"drill"}`.
+Then open `http://127.0.0.1:8000/` for the dashboard and `http://127.0.0.1:8000/sos` for the phone SOS page. `GET /healthz` reports `{"status":"running","mode":"live"}`.
 
-Configuration is loaded from environment variables, with `backend/.env` used for local runs. Key settings are listed in [`backend/.env.example`](backend/.env.example): MQTT broker credentials, a short-lived drill code and expiry, allowed operator emails, and Supabase URL/keys. Never commit a filled `.env` or put the Supabase secret key in browser or device code.
+Configuration is loaded from environment variables, with `backend/.env` used for local runs. Key settings are listed in [`backend/.env.example`](backend/.env.example): MQTT broker credentials, allowed operator emails, and Supabase URL/keys. Never commit a filled `.env` or put the Supabase secret key in browser or device code.
 
 ## Deploying to the hardware
 
@@ -72,7 +72,7 @@ See [`backend/README.md`](backend/README.md) for the full deployment guide, incl
 - `backend/tools/pi_smoke.py` and `pi_probe.py` — read-only health and connectivity checks.
 - [`firmware/call_post/README.md`](firmware/call_post/README.md) — wiring, provisioning, flashing, and verification steps for the ESP32-S3 call post.
 
-Before any field test, obtain permission for the scanning location, test period, and data upload; label every SOS surface as a drill; and never ingest or transmit raw MAC addresses.
+Before any field test, obtain permission for the scanning location, test period, and data upload, and never ingest or transmit raw MAC addresses.
 
 ## Running tests
 
@@ -94,10 +94,10 @@ The latest results and deployment checks are recorded in [`docs/TESTING.md`](doc
 
 ## Limitations
 
-- The Pi 5 gateway is a single point of failure for the local prototype. An unsent call-post SOS is retried from NVS, but delivery is unconfirmed until the Pi acknowledges it.
+- The Pi 5 gateway is a single point of failure for the local system. An unsent call-post SOS is retried from NVS, but delivery is unconfirmed until the Pi acknowledges it.
 - The activity index is experimental and depends on BLE advertising, randomization, scan conditions, and radio coverage. It is not a count of people.
 - Zone A–C boundaries and the call-post position have not been surveyed, so zone activity is not overlaid as a geographic heatmap.
-- Phone GPS is tester-reported and not independently verified; reports without in-campus GPS or a chosen zone are shown as location unknown.
+- Phone GPS is reported by the device and not independently verified; reports without in-campus GPS or a chosen zone are shown as location unknown.
 - Live shuttle tracking requires an approved feed: the NimBus locator MQTT stream configured via `CAMPUSSAFE_SHUTTLE_NIMBUS_*`, or a JSON feed via `CAMPUSSAFE_SHUTTLE_FEED_URL`. Without one the Shuttles legend states that no feed is configured and shows no buses. Route geometry is attributed to USM Bus Tracker (`bus.usmcs.net`) and is not an official USM or Rapid Penang service. Feed positions are not verified by CampusSafe and are separate from SOS/incident data.
 - Cloud sync and Zone C telemetry through the external relay require internet access. Supabase stores aggregate records, not scanned identifiers.
-- This prototype is for supervised drills only. Delete drill records from local SQLite and Supabase after evaluation and retain only anonymized findings.
+- Delete test records from local SQLite and Supabase after evaluation and retain only anonymized findings.

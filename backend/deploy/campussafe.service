@@ -1,5 +1,5 @@
 [Unit]
-Description=CampusSafe drill gateway (not an emergency service)
+Description=CampusSafe gateway
 After=network-online.target mosquitto.service
 Wants=network-online.target
 

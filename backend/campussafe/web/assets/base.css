@@ -214,7 +214,7 @@ svg {
   border: 0 !important;
 }
 
-/* Buttons shared by the dashboard and the phone drill page. */
+/* Buttons shared by the dashboard and the phone SOS page. */
 .btn {
   display: inline-flex;
   align-items: center;

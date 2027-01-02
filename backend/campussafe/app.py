@@ -26,6 +26,13 @@ CAMPUS_MAP_PATH = WEB_DIR / "assets" / "usm-main-campus.json"
 NO_STORE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 
 
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    if forwarded:
+        return forwarded
+    return request.client.host if request.client else "unknown"
+
+
 def _in_ring(lon: float, lat: float, ring: list) -> bool:
     inside = False
     j = len(ring) - 1
@@ -81,7 +88,7 @@ class OperatorAuth:
             raise HTTPException(401, "Invalid operator session")
         email = str(response.json().get("email", "")).lower()
         if email not in self.settings.operator_emails:
-            raise HTTPException(403, "Not an authorized drill operator")
+            raise HTTPException(403, "Not an authorized operator")
         # Cache only verified tokens, briefly; existing sessions survive short outages.
         self.cache[key] = (email, now + timedelta(minutes=5))
         return email
@@ -102,7 +109,7 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
         app.state.http = httpx.AsyncClient(timeout=5)
         app.state.auth = auth_hook or OperatorAuth(settings, app.state.http)
         app.state.sockets = set()
-        app.state.drill_attempts = defaultdict(deque)
+        app.state.sos_attempts = defaultdict(deque)
         app.state.loop = asyncio.get_running_loop()
         app.state.mqtt = None
         sync_task = asyncio.create_task(sync_outbox(app, settings))
@@ -188,7 +195,7 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
             await app.state.http.aclose()
             app.state.store.close()
 
-    app = FastAPI(title="CampusSafe drill gateway", lifespan=lifespan)
+    app = FastAPI(title="CampusSafe gateway", lifespan=lifespan)
 
     @app.middleware("http")
     async def revalidate_assets(request: Request, call_next):
@@ -201,13 +208,12 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
 
     @app.get("/healthz")
     def healthz():
-        return {"status": "running", "mode": "drill"}
+        return {"status": "running", "mode": "live"}
 
     @app.get("/api/config")
     def public_config():
-        expiry = settings.drill_code_expires
         return {
-            "label": "DRILL — not monitored for emergencies",
+            "label": "CampusSafe operations",
             "supabase_url": settings.supabase_url,
             "supabase_publishable_key": settings.supabase_publishable_key,
             "operator_login_configured": bool(
@@ -218,11 +224,6 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
             "cloud_sync_configured": bool(
                 settings.supabase_url and settings.supabase_secret_key
             ),
-            "drill_code_configured": bool(
-                settings.drill_code
-                and expiry is not None
-                and datetime.now(timezone.utc) < expiry
-            ),
             "shuttle_feed_configured": settings.shuttle_configured,
             "server_time": utc_now(),
         }
@@ -232,7 +233,7 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
         return FileResponse(WEB_DIR / "index.html", headers=NO_STORE)
 
     @app.get("/sos", include_in_schema=False)
-    def drill_phone():
+    def phone_sos_page():
         return FileResponse(WEB_DIR / "sos.html", headers=NO_STORE)
 
     @app.get("/sw.js", include_in_schema=False)
@@ -257,24 +258,21 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
 
     @app.post("/api/sos")
     async def phone_sos(payload: PhoneSOS, request: Request):
-        if not settings.accepts_drill_code(payload.drill_code):
-            raise HTTPException(403, "Invalid or expired drill code")
         store = request.app.state.store
         existing = store.get("incident", payload.event_id)
         if existing:
-            return {"id": existing["id"], "state": existing["state"], "drill": True}
-        attempts = request.app.state.drill_attempts[payload.test_id]
+            return {"id": existing["id"], "state": existing["state"]}
+        attempts = request.app.state.sos_attempts[_client_ip(request)]
         now = datetime.now(timezone.utc)
         while attempts and now - attempts[0] > timedelta(minutes=1):
             attempts.popleft()
         if len(attempts) >= 10:
-            raise HTTPException(429, "Drill rate limit reached")
+            raise HTTPException(429, "Rate limit reached")
         attempts.append(now)
         incident = {
             "id": payload.event_id,
             "source": "phone",
             "state": "received",
-            "test_id": payload.test_id,
             "zone_id": payload.zone_id,
             "latitude": payload.latitude,
             "longitude": payload.longitude,
@@ -286,7 +284,7 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
         }
         if store.put("incident", payload.event_id, incident, event_id=payload.event_id):
             announce(request.app)
-        return {"id": incident["id"], "state": "received", "drill": True}
+        return {"id": incident["id"], "state": "received"}
 
     @app.get("/api/dashboard")
     def dashboard(request: Request, operator: str = Depends(require_operator)):
@@ -364,7 +362,7 @@ def create_app(settings: Settings | None = None, auth_hook=None) -> FastAPI:
         if action == "acknowledge" and incident["source"] == "call_post":
             publish_command(request.app, incident_id, "acknowledged")
         announce(request.app)
-        return {"id": incident_id, "state": after, "drill": True}
+        return {"id": incident_id, "state": after}
 
     @app.websocket("/ws/dashboard")
     async def dashboard_socket(socket: WebSocket):
@@ -438,7 +436,7 @@ def process_mqtt(app: FastAPI, topic: str, payload: bytes) -> bool:
             raise ValueError("Post node does not match topic")
         incident = {
             "id": event.event_id, "source": "call_post", "state": "received",
-            "test_id": None, "zone_id": "zone_c", "latitude": None,
+            "zone_id": "zone_c", "latitude": None,
             "longitude": None, "accuracy_m": None, "location_source": "fixed_post",
             "pir_motion": event.pir_motion, "created_at": utc_now(), "updated_at": utc_now(),
         }

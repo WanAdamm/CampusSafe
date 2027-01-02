@@ -31,35 +31,6 @@
   color: var(--text);
 }
 
-.boot-drill {
-  color: var(--pill-warning-ink);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-/* Drill notice */
-.drill-notice {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 6px 12px 6px 10px;
-  border: 1px solid #463818;
-  border-radius: 6px;
-  background: var(--pill-warning-bg);
-  color: var(--pill-warning-ink);
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: 0.01em;
-}
-
-.drill-notice svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-
 /* Sign-in */
 .login-shell {
   min-height: 100vh;
@@ -958,7 +929,6 @@
 .map-unplaced-list { display: grid; gap: 6px 16px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); list-style: none; padding: 0; margin: 0; }
 .map-unplaced-list li { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.4; }
 .map-unplaced-list li span { color: var(--muted); }
-.map-drill-label { margin-top: 10px; color: var(--pill-warning-ink); font-size: 12px; font-weight: 600; }
 .map-attribution { margin-top: 10px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .map-attribution a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 
@@ -1239,18 +1209,54 @@
   flex-direction: column;
 }
 
+/* Zone table: one 4px spacing scale, one inset, four aligned columns. */
+.zone-panel {
+  --zone-space-1: 4px;
+  --zone-space-2: 8px;
+  --zone-space-3: 12px;
+  --zone-space-4: 16px;
+  --zone-space-5: 20px;
+  --zone-space-6: 24px;
+  --zone-pad-x: var(--zone-space-4);
+  --zone-pad-y: var(--zone-space-3);
+  --zone-gap: var(--zone-space-3);
+}
+
+.zone-panel .panel-head {
+  margin-bottom: var(--zone-space-3);
+}
+
+.zone-table {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--ground);
+}
+
+.zone-table.is-empty {
+  overflow: visible;
+  border-color: transparent;
+  background: transparent;
+}
+
+.zone-table.is-empty .zone-head {
+  display: none;
+}
+
 .zone-head,
 .zone-row {
   display: grid;
-  grid-template-columns: minmax(132px, 1.35fr) minmax(132px, 1.1fr) minmax(76px, auto);
-  column-gap: 12px;
+  grid-template-columns: minmax(124px, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) 124px;
+  column-gap: var(--zone-gap);
   align-items: center;
 }
 
 .zone-head {
-  padding: 0 0 8px;
+  padding: var(--zone-pad-y) var(--zone-pad-x);
+  border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-size: 12px;
+  font-weight: 400;
   line-height: 1.3;
 }
 
@@ -1264,9 +1270,19 @@
 }
 
 .zone-row {
-  min-height: 62px;
-  padding: 10px 0;
+  min-height: 64px;
+  padding: var(--zone-pad-y) var(--zone-pad-x);
+  transition: background-color 120ms ease;
+}
+
+.zone-row + .zone-row {
   border-top: 1px solid var(--rule);
+}
+
+@media (hover: hover) {
+  .zone-row:hover {
+    background: rgba(255, 255, 255, .025);
+  }
 }
 
 .zone-ident {
@@ -1274,11 +1290,30 @@
 }
 
 .zone-name {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--zone-space-2);
+  min-height: 24px;
   color: var(--text);
   font-size: 14px;
   font-weight: 600;
   line-height: 1.3;
+}
+
+.zone-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--muted);
+  font-family: var(--font-figures);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
 }
 
 .zone-baseline {
@@ -1286,7 +1321,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 7px;
-  margin-top: 3px;
+  margin-top: var(--zone-space-1);
   color: var(--muted);
   font-size: 12px;
   line-height: 1.4;
@@ -1299,17 +1334,14 @@
 }
 
 .zone-metrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  min-width: 0;
+  display: contents;
 }
 
 .zm {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  align-items: flex-end;
+  gap: var(--zone-space-1);
+  align-items: flex-start;
   min-width: 0;
 }
 
@@ -1320,9 +1352,23 @@
   line-height: 1.2;
 }
 
+@media (min-width: 601px) {
+  .zm-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
 .zm-value {
   color: var(--text);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   line-height: 1.3;
   white-space: nowrap;
@@ -1343,9 +1389,11 @@
 
 /* 10-minute BLE average chart */
 .zone-avg {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--rule);
+  margin-top: var(--zone-space-5);
+  padding: var(--zone-space-3) var(--zone-pad-x) var(--zone-space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--ground);
 }
 
 .zone-avg-head {
@@ -1353,8 +1401,8 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 12px;
-  margin-bottom: 6px;
+  gap: var(--zone-space-1) var(--zone-space-3);
+  margin-bottom: var(--zone-space-2);
 }
 
 .zone-avg-title {
@@ -1384,7 +1432,7 @@
 
 .zone-avg-chart text {
   font-family: var(--font-text);
-  font-size: 10.5px;
+  font-size: 11px;
   fill: var(--muted);
 }
 
@@ -1410,7 +1458,7 @@
 
 .zone-avg-chart .avg-value {
   fill: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -1425,12 +1473,12 @@
 }
 
 .zone-avg-chart .avg-windows {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .zone-avg-empty {
   margin: 0;
-  padding: 26px 0;
+  padding: var(--zone-space-6) 0;
   color: var(--muted);
   font-size: 12px;
   text-align: center;
@@ -2161,8 +2209,8 @@
     grid-template-areas:
       "zone status"
       "metrics metrics";
-    row-gap: 9px;
-    padding: 12px 0;
+    row-gap: var(--zone-space-2);
+    padding: var(--zone-space-3);
     min-height: 0;
   }
 
@@ -2176,14 +2224,17 @@
   }
 
   .zone-metrics {
+    display: grid;
     grid-area: metrics;
-    gap: 10px;
-    padding-top: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--zone-space-3);
+    padding-top: var(--zone-space-2);
     border-top: 1px solid var(--rule);
   }
 
   .zm {
     align-items: flex-start;
+    gap: 2px;
   }
 
   .zm-label {
@@ -2194,8 +2245,8 @@
     font-size: 15px;
   }
 
-  .zone-baseline {
-    font-size: 12px;
+  .zone-avg {
+    padding: var(--zone-space-3) var(--zone-space-3) var(--zone-space-2);
   }
 
   .trend-panel .panel-head {

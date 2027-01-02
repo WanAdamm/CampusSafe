@@ -36,13 +36,13 @@ const SHUTTLE_FUTURE_SKEW_SECONDS = 30;
 const STATE_COPY = {
   received: { pill: "pill-warning", label: "Received", hint: "Waiting for operator acknowledgement." },
   acknowledged: { pill: "pill-neutral", label: "Acknowledged", hint: "Waiting for patrol dispatch." },
-  dispatched: { pill: "pill-info", label: "Dispatched", hint: "Simulated patrol dispatched — resolve when the drill ends." },
+  dispatched: { pill: "pill-info", label: "Dispatched", hint: "Patrol dispatched — resolve when the incident is closed." },
 };
 
 const INCIDENT_ACTIONS = {
-  received: { action: "acknowledge", label: "Acknowledge", busy: "Acknowledging…", done: "Drill incident acknowledged." },
-  acknowledged: { action: "dispatch", label: "Dispatch patrol", busy: "Dispatching…", done: "Patrol dispatch recorded for the drill." },
-  dispatched: { action: "resolve", label: "Resolve drill", busy: "Resolving…", done: "Drill incident resolved." },
+  received: { action: "acknowledge", label: "Acknowledge", busy: "Acknowledging…", done: "Incident acknowledged." },
+  acknowledged: { action: "dispatch", label: "Dispatch patrol", busy: "Dispatching…", done: "Patrol dispatch recorded." },
+  dispatched: { action: "resolve", label: "Resolve incident", busy: "Resolving…", done: "Incident resolved." },
 };
 
 const clockFmt = new Intl.DateTimeFormat("en-GB", {
@@ -550,7 +550,7 @@ async function handleLoginSubmit(event) {
   } catch (error) {
     if (error instanceof ApiError && error.status === 403) {
       clearSession();
-      showLogin("This account is not an authorised drill operator.");
+      showLogin("This account is not an authorised operator.");
       return;
     }
     if (error instanceof ApiError && error.status === 401) {
@@ -683,7 +683,7 @@ async function refreshSnapshot({ manual = false, silent = false } = {}) {
       return false;
     }
     if (error instanceof ApiError && error.status === 403) {
-      forceSignOut("This account is not an authorised drill operator.");
+      forceSignOut("This account is not an authorised operator.");
       return false;
     }
     if (manual) {
@@ -1117,7 +1117,7 @@ async function savePinPreview() {
       return false;
     }
     if (failure instanceof ApiError && failure.status === 403) {
-      forceSignOut("This account is not an authorised drill operator.");
+      forceSignOut("This account is not an authorised operator.");
       return false;
     }
     state.pinMessage = failure instanceof ApiError && failure.message
@@ -1157,7 +1157,7 @@ async function removeSavedPin() {
       return false;
     }
     if (failure instanceof ApiError && failure.status === 403) {
-      forceSignOut("This account is not an authorised drill operator.");
+      forceSignOut("This account is not an authorised operator.");
       return false;
     }
     state.pinMessage = failure instanceof ApiError && failure.message
@@ -1201,7 +1201,7 @@ function renderMapPins() {
       svgEl("text", { class: "device-pin-letter", y: -14.4, "text-anchor": "middle", text: info.short }),
       svgEl("title", {
         text: incidentActive
-          ? `Operator-placed device location: ${info.label}. Active call-post drill incident; pin shown red. Not a surveyed boundary or GPS-verified position. ${pin.latitude.toFixed(6)}, ${pin.longitude.toFixed(6)}.`
+          ? `Operator-placed device location: ${info.label}. Active call-post incident; pin shown red. Not a surveyed boundary or GPS-verified position. ${pin.latitude.toFixed(6)}, ${pin.longitude.toFixed(6)}.`
           : `Operator-placed device location: ${info.label}. Not a surveyed boundary or GPS-verified position. ${pin.latitude.toFixed(6)}, ${pin.longitude.toFixed(6)}.`,
       }),
     ));
@@ -1762,7 +1762,7 @@ function renderMap() {
       svgEl("circle", { class: "incident-ring", r: 15 }),
       svgEl("circle", { class: "incident-core", r: 9 }),
       svgEl("text", { class: "incident-count", y: 4, "text-anchor": "middle", text: String(atPoint.length) }),
-      svgEl("title", { text: `DRILL — not monitored for emergencies. ${label}. GPS ${point[1].toFixed(5)}, ${point[0].toFixed(5)}` }),
+      svgEl("title", { text: `${label}. GPS ${point[1].toFixed(5)}, ${point[0].toFixed(5)}` }),
     ));
   }
   const list = $("map-unplaced");
@@ -1807,7 +1807,7 @@ function renderMap() {
     shuttleDesc = "Shuttle feed unavailable; no bus positions shown. Not part of SOS. ";
   }
   $("map-desc").textContent = `${state.mapData ? "USM Main Campus, Penang; OpenStreetMap campus boundary." : state.mapLoading ? "Loading campus map." : "Campus map unavailable."} `
-    + `${incidents.length} active drill incidents: ${incidents.length - unplaced.length} with in-campus GPS positions, ${unplaced.length} without map positions. `
+    + `${incidents.length} active incidents: ${incidents.length - unplaced.length} with in-campus GPS positions, ${unplaced.length} without map positions. `
     + [...groups.values()].map(({ point, incidents: atPoint }) => `${atPoint.map(incidentTitle).join(", ")} at ${point[1].toFixed(5)}, ${point[0].toFixed(5)}.`).join(" ")
     + " "
     + (state.layers.bleActivity
@@ -1816,8 +1816,7 @@ function renderMap() {
     + pinsText
     + (callPostPinAlert ? "Call post incident active: Zone C call post pin shown red. " : "")
     + (state.layers.incidents ? "" : "Incident layer hidden. ")
-    + shuttleDesc
-    + "DRILL — not monitored for emergencies.";
+    + shuttleDesc;
   updatePinPanel();
 }
 
@@ -1885,8 +1884,10 @@ function renderNodes() {
 function renderZones() {
   const list = $("zone-list");
   if (!list) return;
+  const table = $("zone-table");
   list.replaceChildren();
   const snapshot = state.snapshot;
+  if (table) table.classList.toggle("is-empty", !snapshot);
   if (!snapshot) {
     list.append(el("li", { class: "empty-box" },
       el("p", { class: "empty-box-title", text: "Waiting for zone readings" }),
@@ -1905,12 +1906,15 @@ function renderZones() {
     const baselineText = calibrated ? `Observed BLE baseline ${trimNumber(baseline.ble)}` : "Learning baseline · three prior days";
 
     const ident = el("div", { class: "zone-ident" },
-      el("span", { class: "zone-name", text: zone.label }),
+      el("span", { class: "zone-name" },
+        el("span", { class: "zone-mark", "aria-hidden": "true", text: zone.short }),
+        zone.label,
+      ),
       el("span", { class: "zone-baseline" }, el("span", { text: baselineText })),
       el("span", { class: "sr-only", text: zone.nodeText }),
     );
 
-    const metric = (label, value, extraClass) => el("div", { class: "zm" },
+    const metric = (label, value, extraClass, columnClass) => el("div", { class: `zm ${columnClass}` },
       el("span", { class: "zm-label", text: label }),
       el("span", {
         class: `zm-value num${extraClass ? ` ${extraClass}` : ""}${value === "—" ? " is-missing" : ""}`,
@@ -1919,8 +1923,8 @@ function renderZones() {
     );
 
     const metrics = el("div", { class: "zone-metrics" },
-      metric("BLE", latest ? fmtCount(latest.ble_count) : "—"),
-      metric("Index", fmtIndex(index), index === null ? "" : "zm-index is-active"),
+      metric("BLE", latest ? fmtCount(latest.ble_count) : "—", "", "zm-ble"),
+      metric("Index", fmtIndex(index), index === null ? "" : "zm-index is-active", "zm-index-col"),
     );
 
     const statusPill = el("span", {
@@ -2052,7 +2056,7 @@ function renderZoneAverageChart() {
       }));
     }
     svg.append(svgEl("text", {
-      class: "avg-zone", x: cx, y: height - 20, "text-anchor": "middle", text: entry.zone.label,
+      class: "avg-zone", x: cx, y: height - 23, "text-anchor": "middle", text: entry.zone.label,
     }));
   });
 
@@ -2232,7 +2236,7 @@ function describeIncidentLocation(incident) {
     const placement = locationPlacement(incident);
     return `GPS ${coords}${accuracy}${tag} · ${placement.mapped ? "plotted on campus map" : placement.reason}`;
   }
-  if (source === "manual_zone" && zone) return `${zone.label} chosen by tester`;
+  if (source === "manual_zone" && zone) return `${zone.label} chosen manually`;
   if (source === "fixed_post") return zone ? `${zone.label} · fixed call post` : "Fixed call post";
   if (source === "unknown") return "Location unknown — no GPS or zone was shared";
   if (zone) return zone.label;
@@ -2241,10 +2245,8 @@ function describeIncidentLocation(incident) {
 
 function incidentTitle(incident) {
   if (incident.source === "call_post") return "Call post 01";
-  if (incident.source === "phone") {
-    return incident.test_id ? `Phone drill · ${incident.test_id}` : "Phone drill";
-  }
-  return "Drill incident";
+  if (incident.source === "phone") return "Phone SOS";
+  return "SOS incident";
 }
 
 async function transitionIncident(incidentId, action) {
@@ -2266,7 +2268,7 @@ async function transitionIncident(incidentId, action) {
       return;
     }
     if (failure instanceof ApiError && failure.status === 403) {
-      forceSignOut("This account is not an authorised drill operator.");
+      forceSignOut("This account is not an authorised operator.");
       return;
     }
     if (failure instanceof ApiError && failure.status === 409) {
@@ -2305,13 +2307,13 @@ function renderIncidents() {
   if (countBadge) {
     countBadge.hidden = incidents.length === 0;
     countBadge.textContent = String(incidents.length);
-    countBadge.setAttribute("aria-label", `${incidents.length} active drill incident${incidents.length === 1 ? "" : "s"}`);
+    countBadge.setAttribute("aria-label", `${incidents.length} active incident${incidents.length === 1 ? "" : "s"}`);
   }
   if (!incidents.length) {
     list.append(el("div", { class: "empty-box" },
-      el("p", { class: "empty-box-title", text: "No active drill incidents" }),
-      el("p", { class: "empty-box-text", text: "When a tester sends a practice SOS from the phone page or call post, it arrives here for acknowledgement, patrol dispatch, and closure." }),
-      el("a", { class: "text-link", href: "/sos", target: "_blank", rel: "noopener", text: "Open drill phone page" }),
+      el("p", { class: "empty-box-title", text: "No active incidents" }),
+      el("p", { class: "empty-box-text", text: "When someone sends an SOS from the phone page or call post, it arrives here for acknowledgement, patrol dispatch, and closure." }),
+      el("a", { class: "text-link", href: "/sos", target: "_blank", rel: "noopener", text: "Open SOS phone page" }),
     ));
     return;
   }
@@ -2324,7 +2326,6 @@ function renderIncidents() {
 
     const tags = el("div", { class: "incident-tags" },
       el("span", { class: `pill ${stateInfo.pill}`, text: stateInfo.label }),
-      el("span", { class: "pill pill-neutral", text: "Drill" }),
     );
     const timeEl = el("time", {
       class: "incident-time num",
@@ -2343,7 +2344,7 @@ function renderIncidents() {
     const contextLine = el("p", { class: "incident-context", text: context.trim() });
 
     const updated = incident.updated_at ? fmtDateTime(incident.updated_at) : "—";
-    const meta = el("p", { class: "incident-meta", text: `Updated ${updated} MYT · Operator actions are logged for this drill.` });
+    const meta = el("p", { class: "incident-meta", text: `Updated ${updated} MYT · Operator actions are logged for this incident.` });
 
     const card = el("article", { class: "incident-card", "aria-label": `${incidentTitle(incident)}, ${stateInfo.label}` },
       el("div", { class: "incident-top" }, tags, timeEl),
@@ -2411,7 +2412,7 @@ function renderSync() {
   if (!snapshot) {
     text = "Cloud sync status pending";
   } else if (!configured) {
-    text = "Cloud sync not configured — drill records stay on this Pi";
+    text = "Cloud sync not configured — incident records stay on this Pi";
   } else {
     const pending = typeof snapshot.cloud_sync_pending === "number"
       ? snapshot.cloud_sync_pending
@@ -2621,7 +2622,7 @@ async function boot() {
       }
       if (error instanceof ApiError && error.status === 403) {
         clearSession();
-        showLogin("This account is not an authorised drill operator.");
+        showLogin("This account is not an authorised operator.");
         return;
       }
       enterApp(null);

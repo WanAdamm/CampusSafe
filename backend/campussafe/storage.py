@@ -282,7 +282,7 @@ class Store:
         incidents.sort(key=lambda i: i.get("created_at", ""), reverse=True)
         pending = self.pending_count()
         return {
-            "label": "DRILL — not monitored for emergencies",
+            "label": "CampusSafe operations",
             "generated_at": utc_now(),
             "incidents": incidents,
             "zones": zones,

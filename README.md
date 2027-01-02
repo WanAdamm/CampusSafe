@@ -23,7 +23,7 @@ Pi 5 gateway  ──── FastAPI + SQLite + WebSocket ──── Operator da
   │  └─ Mosquitto MQTT  └──── synced records ────► Supabase (Auth + storage)
   │
   ├── Zone A: Pi 5 BLE anchor (local scan, aggregate counts)
-  ├── Zone B: Pi 4 BLE observer (shares existing BlueZ discovery, TLS MQTT)
+  ├── Zone B: Pi 4 BLE scanner (independent direct HCI scan, TLS MQTT)
   └── Zone C: ESP32-S3 call post (button, PIR, LED, passive BLE scan)
                 └── through TLS MQTT relay (GCP VM) when on an isolated network
 ```

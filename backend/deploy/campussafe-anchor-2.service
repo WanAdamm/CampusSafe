@@ -11,12 +11,14 @@ EnvironmentFile=/etc/campussafe/anchor-2.env
 ExecStart=/opt/campussafe-anchor/.venv/bin/python -m campussafe.anchor
 Restart=always
 RestartSec=5
+KillMode=mixed
+TimeoutStopSec=15s
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 LockPersonality=true
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_BLUETOOTH AF_PACKET
 
 [Install]
 WantedBy=multi-user.target

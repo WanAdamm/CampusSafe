@@ -2,7 +2,7 @@
 
 **Project type:** University-assignment prototype with an on-field simulation  
 **Source:** [CampusSafe proposal](CampusSafe_%20Infrastructure-Only%20IoT%20Safety%20%26%20Heatmap%20System%20Proposal.pdf)  
-**Status:** Gateway, operator dashboard, phone drill PWA, and Zone A/B BLE anchors implemented in [`backend/campussafe`](../backend/campussafe). The Pi 4 observer shares an existing BlueZ discovery without changing the FullBus sensor. Wi-Fi monitoring is removed. A separate GCP TLS MQTT relay and Pi 5 Zone C bridge are provisioned. The ESP32-S3 call-post firmware and its guide are in [`firmware/call_post`](../firmware/call_post/README.md); it has been built and flashed with passive BLE scanning. The Pi 5 received its health heartbeat and a real Zone C metric for a completed 60-second window (`ble_healthy: true`, aggregate `ble_count: 43`, December 25, 2026, 15:20 UTC). **Button/PIR/LED and receipt/acknowledgment feedback have not been physically tested.** The cloud relay requires internet. This is not an operational emergency service.
+**Status:** Gateway, operator dashboard, phone drill PWA, and Zone A/B BLE anchors implemented in [`backend/campussafe`](../backend/campussafe). The Pi 4 runs its own direct HCI BLE scan; the separate FullBus sensor is disabled. Wi-Fi monitoring is removed. A separate GCP TLS MQTT relay and Pi 5 Zone C bridge are provisioned. The ESP32-S3 call-post firmware and its guide are in [`firmware/call_post`](../firmware/call_post/README.md); it has been built and flashed with passive BLE scanning. The Pi 5 received its health heartbeat and a real Zone C metric for a completed 60-second window (`ble_healthy: true`, aggregate `ble_count: 43`, December 25, 2026, 15:20 UTC). **Button/PIR/LED and receipt/acknowledgment feedback have not been physically tested.** The cloud relay requires internet. This is not an operational emergency service.
 
 CampusSafe will demonstrate a three-zone IoT safety system using real sensor readings. A tester can trigger a **drill** SOS from a phone or a fixed call post; a project-team operator can view and act on it in a live dashboard. Approved BLE observations will drive an experimental activity index, not a headcount or mapped heatmap. No alert is routed to Jabatan Keselamatan USM, and every SOS interface must say **“DRILL — not monitored for emergencies.”**
 
@@ -11,7 +11,7 @@ CampusSafe will demonstrate a three-zone IoT safety system using real sensor rea
 | Component | Assignment deliverable |
 | --- | --- |
 | Raspberry Pi 5 (Zone A) | Mosquitto MQTT broker, FastAPI gateway, SQLite outage buffer, BLE anchor, and dashboard host |
-| Raspberry Pi 4 (Zone B) | BLE observer, aggregate publisher, and node-health reporting |
+| Raspberry Pi 4 (Zone B) | BLE scanner, aggregate publisher, and node-health reporting |
 | ESP32-S3 (Zone C) | Physical call-post button, PIR context, LED feedback, and passive BLE scanning; physical SOS path still needs a drill |
 | Phone PWA | Drill SOS using a temporary drill code and test ID, with consent-based GPS or a manually selected zone |
 | Operator dashboard | Live drill incidents, locally bundled USM Main Campus map, node health, per-zone activity readings, and incident actions |
@@ -79,7 +79,7 @@ The call post has no surveyed fixed position yet and is shown as Zone C only, no
 ## Privacy, permission, and field safety
 
 - Obtain university permission for the **specific scanning location, test period, and Supabase upload before field testing**. If permission is unavailable, demonstrate the scanners in a controlled lab with consenting test devices instead.
-- Validate BLE observation on the bench **before the field test starts** and verify scanning does not disrupt SOS delivery, network connectivity, or the Pi 4's separate FullBus services.
+- Validate BLE observation on the bench **before the field test starts** and verify scanning does not disrupt SOS delivery, network connectivity, or the Pi 4's other FullBus services.
 - Keep captured radio identifiers and salted deduplication hashes in anchor memory only. Rotate cryptographic salts every 15 minutes and discard temporary hashes after aggregation. Never transmit or persist device identifiers or individual paths.
 - Use a private test network, authenticated MQTT, HTTPS, server-side validation, and role-gated dashboard actions. Do not present drill messages as real emergency requests.
 - Survey the three demo zones and the call-post position before mapping them. Use permitted, locally available map geometry so an internet outage does not erase incident locations.

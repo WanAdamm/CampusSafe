@@ -72,6 +72,17 @@ def test_pi5_unit_lets_scanner_finish_shutdown():
     assert "KillMode=mixed" in unit
 
 
+def test_pi4_unit_and_installer_use_direct_hci_scanner():
+    root = Path(__file__).resolve().parents[1]
+    unit = (root / "deploy" / "campussafe-anchor-2.service").read_text()
+    installer = (root / "tools" / "deploy_pi4.py").read_text()
+    assert "KillMode=mixed" in unit
+    assert "AF_BLUETOOTH" in unit
+    assert '"ANCHOR_BLE_SOURCE=hci"' in installer
+    assert '"ANCHOR_BLE_SOURCE=bluez-observer"' not in installer
+    assert "fullbus-sensor is active or enabled" in installer
+
+
 def test_bluez_observer_counts_without_starting_discovery():
     observer = anchor.BluezObserver("hci0")
     observer._ready = True

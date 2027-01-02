@@ -1,7 +1,8 @@
-"""Install the Zone B drill anchor without changing the Pi 4's FullBus services.
+"""Install the Zone B drill anchor with its own native HCI BLE scan.
 
 The Pi 5 gains a tailnet-only TLS MQTT listener and an anchor_2-only broker
-account. The Pi 4 observes an existing BlueZ discovery (it never starts one).
+account. The Pi 4 scans directly with hcitool, so fullbus-sensor must be
+stopped and disabled first; other FullBus services are left untouched.
 Neither machine stores scanned device identifiers in CampusSafe.
 """
 
@@ -66,6 +67,14 @@ def preflight(pi4, pi5, pi5_ip: str):
         raise RuntimeError("Pi 4 CampusSafe anchor files already exist; refusing to overwrite")
     if run(pi4, f"systemctl is-active {SERVICE} 2>/dev/null || true") == "active":
         raise RuntimeError("Pi 4 CampusSafe anchor is already running")
+    if (
+        run(pi4, "systemctl is-active fullbus-sensor 2>/dev/null || true") == "active"
+        or run(pi4, "systemctl is-enabled fullbus-sensor 2>/dev/null || true") == "enabled"
+    ):
+        raise RuntimeError(
+            "Pi 4 fullbus-sensor is active or enabled; stop and disable it "
+            "before installing the native BLE scanner"
+        )
     try:
         ipaddress.IPv4Address(run(pi4, "tailscale ip -4"))
     except ValueError:
@@ -133,7 +142,7 @@ def install_pi4(pi4, stage: Stage, ca_cert: str, mqtt_password: str, pi5_ip: str
         "ANCHOR_MQTT_USERNAME=anchor_2",
         f"ANCHOR_MQTT_PASSWORD={mqtt_password}",
         f"ANCHOR_MQTT_CA_FILE={PI4_CA}",
-        "ANCHOR_BLE_SOURCE=bluez-observer",
+        "ANCHOR_BLE_SOURCE=hci",
         "ANCHOR_BLE_HCI=hci0",
         "ANCHOR_HEALTH_SECONDS=30",
         "",
@@ -149,8 +158,8 @@ def install_pi4(pi4, stage: Stage, ca_cert: str, mqtt_password: str, pi5_ip: str
         f"-r {requirements}", sudo=True, timeout=600)
     run(pi4, f"sh -c 'cd {PI4_HOME} && "
         f"{PI4_HOME}/.venv/bin/python -c "
-        "\"import dbus, gi, paho.mqtt.client, pydantic; "
-        "from campussafe.anchor import BluezObserver\"'", sudo=True)
+        "\"import paho.mqtt.client, pydantic; "
+        "from campussafe.anchor import BleScanner\"'", sudo=True)
     run(pi4, "install -d -o root -g root -m 700 /etc/campussafe", sudo=True)
     run(pi4, f"install -o root -g root -m 644 {ca} {PI4_CA}", sudo=True)
     run(pi4, f"install -o root -g root -m 600 {env} {PI4_ENV}", sudo=True)
@@ -204,7 +213,7 @@ print("Zone B MQTT credentials authenticated")
 def install(pi4_ip: str, pi5_ip: str):
     with connect(pi4_ip) as pi4, connect(pi5_ip) as pi5:
         preflight(pi4, pi5, pi5_ip)
-        print("Verified Pi 4 and Pi 5; preserving Pi 4 FullBus and both network uplinks")
+        print("Verified Pi 4 and Pi 5; preserving both network uplinks and other FullBus services")
         password = secrets.token_urlsafe(32)
         backup = f"/etc/mosquitto/.campussafe.passwd-zone-b-{secrets.token_hex(6)}"
         stage4 = stage5 = sftp4 = sftp5 = None
